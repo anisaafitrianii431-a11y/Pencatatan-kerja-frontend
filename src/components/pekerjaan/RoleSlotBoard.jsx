@@ -134,7 +134,7 @@ export default function RoleSlotBoard({ idPekerjaan, onRefresh }) {
   }
 
   const roleBudgets = blueprintData?.role_budgets || []
-  const jobCalendar = blueprintData?.job || {}
+  const jobCalendar = blueprintData?.job || blueprintData || {}
 
   return (
     <div className="space-y-4">
@@ -241,10 +241,10 @@ export default function RoleSlotBoard({ idPekerjaan, onRefresh }) {
                             <button
                               type="button"
                               onClick={() => setHistoryTarget({ worker: w, roleBudget: slot })}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-600 hover:bg-blue-50 transition shadow-2xs cursor-pointer"
-                              title="Riwayat / Ubah Skema Gaji"
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 transition shadow-2xs cursor-pointer"
+                              title="Ubah tarif upah atau lihat riwayat gaji karyawan ini"
                             >
-                              Riwayat Gaji
+                              <span>✏️ Edit Gaji</span>
                             </button>
                             <button
                               type="button"

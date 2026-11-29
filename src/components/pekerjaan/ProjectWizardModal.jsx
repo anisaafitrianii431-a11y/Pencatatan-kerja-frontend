@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import InteractiveMapPicker from './InteractiveMapPicker.jsx'
 import RoleBlueprintStep from './RoleBlueprintStep.jsx'
 import { createPekerjaan, updatePekerjaan } from '../../services/pekerjaanApi.js'
@@ -19,6 +19,36 @@ function formatDateIndo(dateStr) {
     : new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(date)
 }
 
+function buildInitialForm(sourceJob) {
+  return {
+    nama_pekerjaan: sourceJob?.nama_pekerjaan || '',
+    kode_pekerjaan: sourceJob?.kode_pekerjaan || '',
+    deskripsi: sourceJob?.deskripsi || '',
+    status: sourceJob?.status || 'belum_mulai',
+    tanggal_mulai: sourceJob?.tanggal_mulai ? String(sourceJob.tanggal_mulai).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    target_selesai: sourceJob?.target_selesai ? String(sourceJob.target_selesai).slice(0, 10) : '',
+    hari_kerja_per_bulan: sourceJob?.hari_kerja_per_bulan !== undefined && sourceJob?.hari_kerja_per_bulan !== null ? Number(sourceJob.hari_kerja_per_bulan) : 22,
+    jam_kerja_per_hari: sourceJob?.jam_kerja_per_hari !== undefined && sourceJob?.jam_kerja_per_hari !== null ? Number(sourceJob.jam_kerja_per_hari) : 8,
+    jam_masuk_standar: sourceJob?.jam_masuk_standar ? String(sourceJob.jam_masuk_standar).slice(0, 5) : '08:00',
+    jam_pulang_standar: sourceJob?.jam_pulang_standar ? String(sourceJob.jam_pulang_standar).slice(0, 5) : '17:00',
+    tanggal_cutoff: sourceJob?.tanggal_cutoff !== undefined && sourceJob?.tanggal_cutoff !== null ? Number(sourceJob.tanggal_cutoff) : 25,
+    tanggal_pencairan: sourceJob?.tanggal_pencairan !== undefined && sourceJob?.tanggal_pencairan !== null ? Number(sourceJob.tanggal_pencairan) : 28,
+
+    // Step 2: Lokasi & Aturan Absensi
+    lokasi: sourceJob?.lokasi || '',
+    metode_lokasi: sourceJob?.metode_lokasi === 'wfh' ? 'wfh' : 'titik',
+    latitude: sourceJob?.latitude ? String(sourceJob.latitude) : '',
+    longitude: sourceJob?.longitude ? String(sourceJob.longitude) : '',
+    radius_meter: sourceJob?.radius_meter ? Number(sourceJob.radius_meter) : 100,
+    toleransi_terlambat_menit: sourceJob?.toleransi_terlambat_menit !== undefined && sourceJob?.toleransi_terlambat_menit !== null ? Number(sourceJob.toleransi_terlambat_menit) : 15,
+    lembur_diizinkan: Number(sourceJob?.lembur_diizinkan) === 1 || sourceJob?.lembur_diizinkan === true,
+    buffer_lembur_persen: sourceJob?.buffer_lembur_persen !== undefined && sourceJob?.buffer_lembur_persen !== null ? Number(sourceJob.buffer_lembur_persen) : 10,
+
+    // Step 3: Role Blueprint
+    role_budgets: Array.isArray(sourceJob?.role_budgets) ? [...sourceJob.role_budgets] : [],
+  }
+}
+
 export default function ProjectWizardModal({
   mode = 'create',
   job = null,
@@ -32,35 +62,15 @@ export default function ProjectWizardModal({
   const [successJob, setSuccessJob] = useState(null)
 
   // Form State
-  const [formData, setFormData] = useState(() => {
-    return {
-      nama_pekerjaan: job?.nama_pekerjaan || '',
-      kode_pekerjaan: job?.kode_pekerjaan || '',
-      deskripsi: job?.deskripsi || '',
-      status: job?.status || 'belum_mulai',
-      tanggal_mulai: job?.tanggal_mulai ? String(job.tanggal_mulai).slice(0, 10) : new Date().toISOString().slice(0, 10),
-      target_selesai: job?.target_selesai ? String(job.target_selesai).slice(0, 10) : '',
-      hari_kerja_per_bulan: job?.hari_kerja_per_bulan ?? 22,
-      jam_kerja_per_hari: job?.jam_kerja_per_hari ?? 8,
-      jam_masuk_standar: job?.jam_masuk_standar ? String(job.jam_masuk_standar).slice(0, 5) : '08:00',
-      jam_pulang_standar: job?.jam_pulang_standar ? String(job.jam_pulang_standar).slice(0, 5) : '17:00',
-      tanggal_cutoff: job?.tanggal_cutoff ?? 25,
-      tanggal_pencairan: job?.tanggal_pencairan ?? 28,
+  const [formData, setFormData] = useState(() => buildInitialForm(job))
 
-      // Step 2: Lokasi & Aturan Absensi
-      lokasi: job?.lokasi || '',
-      metode_lokasi: job?.metode_lokasi === 'wfh' ? 'wfh' : 'titik',
-      latitude: job?.latitude ? String(job.latitude) : '',
-      longitude: job?.longitude ? String(job.longitude) : '',
-      radius_meter: job?.radius_meter ?? 100,
-      toleransi_terlambat_menit: job?.toleransi_terlambat_menit ?? 15,
-      lembur_diizinkan: Number(job?.lembur_diizinkan) === 1 || job?.lembur_diizinkan === true,
-      buffer_lembur_persen: job?.buffer_lembur_persen ?? 10,
-
-      // Step 3: Role Blueprint
-      role_budgets: Array.isArray(job?.role_budgets) ? [...job.role_budgets] : [],
+  // Sinkronkan state form bila prop job berubah / baru dimuat
+  useEffect(() => {
+    if (job) {
+      setFormData(buildInitialForm(job))
+      setErrorMessage('')
     }
-  })
+  }, [job])
 
   const handleChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
@@ -171,6 +181,8 @@ export default function ProjectWizardModal({
         role_budgets: formData.role_budgets.map((b) => ({
           id_role: Number(b.id_role),
           kuota_slot: Number(b.kuota_slot) || 1,
+          gaji_min_bulanan: Number(b.gaji_min_bulanan) || 0,
+          gaji_max_bulanan: Number(b.gaji_max_bulanan) || 0,
         })),
       }
 
@@ -427,22 +439,9 @@ export default function ProjectWizardModal({
                   {/* Standar Kalender & Jam Kerja */}
                   <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
                     <span className="font-bold text-xs uppercase tracking-wider text-slate-600 block">
-                      Standar Kalender Kerja & Siklus Penggajian
+                      Standar Waktu & Jam Kerja
                     </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Hari Kerja/Bulan
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="31"
-                          value={formData.hari_kerja_per_bulan}
-                          onChange={(e) => handleChange('hari_kerja_per_bulan', e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                        />
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                           Jam Kerja/Hari
@@ -479,37 +478,6 @@ export default function ProjectWizardModal({
                         />
                       </div>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Tanggal Cut-off Absensi (Tiap Bulan)
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="31"
-                          value={formData.tanggal_cutoff}
-                          onChange={(e) => handleChange('tanggal_cutoff', e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                        />
-                        <span className="text-[10px] text-slate-400">Contoh: 25 (Absensi dihitung s.d. tanggal 25)</span>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Tanggal Pencairan Gaji
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="31"
-                          value={formData.tanggal_pencairan}
-                          onChange={(e) => handleChange('tanggal_pencairan', e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                        />
-                        <span className="text-[10px] text-slate-400">Contoh: 28 (Gaji dibayarkan tanggal 28)</span>
-                      </div>
-                    </div>
                   </div>
                 </div>
               )}
@@ -527,8 +495,8 @@ export default function ProjectWizardModal({
                         onChange={(e) => handleChange('metode_lokasi', e.target.value)}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
                       >
-                        <option value="titik">Presensi di Titik Lokasi Kerja (Geofence GPS)</option>
-                        <option value="wfh">WFH / Fleksibel (Bisa Absen dari Mana Saja)</option>
+                        <option value="titik">Presensi di Titik Lokasi Kerja (Geofence GPS Radius)</option>
+                        <option value="wfh">Tugas Luar / Antar Barang / Mobile (Bisa Absen di Mana Saja)</option>
                       </select>
                     </div>
 
@@ -540,7 +508,7 @@ export default function ProjectWizardModal({
                         type="text"
                         value={formData.lokasi}
                         onChange={(e) => handleChange('lokasi', e.target.value)}
-                        placeholder="Contoh: Jl. Ahmad Yani No. 45, Gedung Cyber Lt. 3"
+                        placeholder={formData.metode_lokasi === 'wfh' ? "Contoh: Operasional Antar Barang / Mobile / Fleksibel" : "Contoh: Jl. Ahmad Yani No. 45, Gedung Cyber Lt. 3"}
                         className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs sm:text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
                       />
                     </div>
@@ -708,11 +676,10 @@ export default function ProjectWizardModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
                       <h4 className="font-bold text-slate-900 border-b border-slate-100 pb-2">
-                        Kalender & Siklus Gaji
+                        Standar Waktu Kerja
                       </h4>
-                      <p>Hari kerja: <strong>{formData.hari_kerja_per_bulan} hari/bulan</strong> ({formData.jam_kerja_per_hari} jam/hari)</p>
+                      <p>Jam Kerja: <strong>{formData.jam_kerja_per_hari} jam/hari</strong></p>
                       <p>Jam Masuk/Pulang: <strong>{formData.jam_masuk_standar} – {formData.jam_pulang_standar}</strong></p>
-                      <p>Siklus: Cut-off tgl <strong>{formData.tanggal_cutoff}</strong>, Cair tgl <strong>{formData.tanggal_pencairan}</strong></p>
                       <p>Toleransi Terlambat: <strong>{formData.toleransi_terlambat_menit} menit</strong></p>
                     </div>
 
@@ -720,7 +687,7 @@ export default function ProjectWizardModal({
                       <h4 className="font-bold text-slate-900 border-b border-slate-100 pb-2">
                         Lokasi & Aturan Lembur
                       </h4>
-                      <p>Metode Lokasi: <strong className="capitalize">{formData.metode_lokasi}</strong></p>
+                      <p>Metode Lokasi: <strong>{formData.metode_lokasi === 'wfh' ? 'Tugas Luar / Mobile (Bebas Radius)' : 'Titik Proyek (Geofence GPS)'}</strong></p>
                       <p>Nama Lokasi: <strong>{formData.lokasi || '—'}</strong></p>
                       <p>Lembur: <strong>{formData.lembur_diizinkan ? `Aktif (Buffer ${formData.buffer_lembur_persen}%)` : 'Tidak Diizinkan'}</strong></p>
                     </div>

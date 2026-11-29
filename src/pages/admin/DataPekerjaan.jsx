@@ -458,7 +458,7 @@ function InteractiveMapPicker({
 }
 
 // Modal Detail Data Pekerjaan & Pengelolaan Tim Multi-Worker
-function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', onClose, onRefresh }) {
+function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', onClose, onRefresh, onEdit }) {
   const { can, canUpdate, canDelete } = useAuth()
   const navigate = useNavigate()
   const [job, setJob] = useState(initialJob)
@@ -588,15 +588,31 @@ function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', o
               Rincian spesifikasi pekerjaan, status kuota, dan manajemen tim pekerja.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 transition cursor-pointer"
-            title="Tutup dialog"
-            aria-label="Tutup dialog"
-          >
-            <WorkIcon name="close" className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {canUpdate('pekerjaan') && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onEdit?.(job)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition shadow-2xs cursor-pointer"
+                title="Edit spesifikasi proyek ini"
+              >
+                <WorkIcon name="edit" className="h-3.5 w-3.5" />
+                <span>Edit Proyek</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 transition cursor-pointer"
+              title="Tutup dialog"
+              aria-label="Tutup dialog"
+            >
+              <WorkIcon name="close" className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
@@ -729,7 +745,7 @@ function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', o
           {/* Metode Lokasi Absensi */}
           {job?.metode_lokasi === 'wfh' ? (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800">
-              <div className="font-semibold">Mode absensi WFH</div>
+              <div className="font-semibold">Mode Tugas Luar / Antar Barang / Mobile</div>
               <p className="mt-1">Karyawan dapat mengirim absensi dari lokasi mana pun. GPS saat absen dan foto tetap dicatat untuk pemeriksaan admin.</p>
             </div>
           ) : (
@@ -882,16 +898,45 @@ function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', o
                   Karyawan yang saat ini aktif ditugaskan atau telah mengambil pekerjaan ini.
                 </p>
               </div>
-              {(can('penugasan', 'create') || canUpdate('pekerjaan')) && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setAddWorkerOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 border border-blue-200 transition cursor-pointer"
+                  onClick={() => setActiveDetailTab('slots')}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer"
+                  title="Atur skema dan nominal upah masing-masing pekerja"
                 >
-                  <WorkIcon name="plus" className="h-3.5 w-3.5" />
-                  <span>Tambah Pekerja ke Tim</span>
+                  <span>💰</span>
+                  <span>Atur Gaji Per Orang</span>
                 </button>
-              )}
+                {(can('penugasan', 'create') || canUpdate('pekerjaan')) && (
+                  <button
+                    type="button"
+                    onClick={() => setAddWorkerOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 border border-blue-200 transition cursor-pointer"
+                  >
+                    <WorkIcon name="plus" className="h-3.5 w-3.5" />
+                    <span>Tambah Pekerja ke Tim</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Banner Info Fleksibilitas Gaji Per Karyawan */}
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">💡</span>
+                <span>
+                  <strong>Gaji Berbeda Tiap Orang:</strong> Setiap pekerja di proyek ini dapat memiliki tarif upah yang berbeda (per jam, hari, atau bulan).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveDetailTab('slots')}
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700 transition cursor-pointer shadow-2xs"
+              >
+                <span>👥 Buka Papan Slot Tim & Gaji</span>
+                <span>→</span>
+              </button>
             </div>
 
             {/* Inline Box Tambah Pekerja */}
@@ -950,6 +995,7 @@ function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', o
                     <tr>
                       <th className="px-3.5 py-2.5">Karyawan</th>
                       <th className="px-3.5 py-2.5">Sumber Penugasan</th>
+                      <th className="px-3.5 py-2.5">Tarif Gaji Individu</th>
                       <th className="px-3.5 py-2.5">Kehadiran</th>
                       <th className="px-3.5 py-2.5">Status Penugasan</th>
                       <th className="px-3.5 py-2.5 text-right">Aksi</th>
@@ -982,6 +1028,26 @@ function JobDetailModal({ job: initialJob, employees, initialTab = 'overview', o
                                 Dipilih Admin
                               </span>
                             )}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-emerald-700">
+                                {worker.nominal_upah ? new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(worker.nominal_upah) : '—'}
+                              </span>
+                              {worker.jenis_upah && (
+                                <span className="text-[10px] text-slate-500">
+                                  / {worker.jenis_upah.replace('per_', '')}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setActiveDetailTab('slots')}
+                                className="ml-1 inline-flex items-center gap-0.5 rounded px-2 py-0.5 text-[10px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 transition border border-blue-200 cursor-pointer"
+                                title="Ubah tarif gaji pekerja ini di Papan Slot Tim"
+                              >
+                                <span>✏️ Edit</span>
+                              </button>
+                            </div>
                           </td>
                           <td className="px-3.5 py-2.5">
                             <span
@@ -1429,7 +1495,7 @@ function WorkModal({ mode, job, employees, onClose, onSave, isSaving }) {
               </label>
               <label className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs transition ${values.metode_lokasi === 'wfh' ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 hover:bg-slate-50'}`}>
                 <input type="radio" name="metode_lokasi" value="wfh" checked={values.metode_lokasi === 'wfh'} onChange={() => updateField('metode_lokasi', 'wfh')} className="mt-0.5 accent-emerald-600" />
-                <span><strong className="block text-slate-800">WFH / lokasi bebas</strong><span className="mt-0.5 block text-slate-500">Absensi tidak dibatasi radius titik proyek.</span></span>
+                <span><strong className="block text-slate-800">Tugas Luar / Mobile / Antar Barang</strong><span className="mt-0.5 block text-slate-500">Absensi tidak dibatasi radius titik proyek (bebas di mana saja).</span></span>
               </label>
             </div>
           </fieldset>
@@ -2530,12 +2596,17 @@ function DataPekerjaan() {
   }
 
   async function editJob(job) {
+    if (!job) return
+    // Tampilkan modal edit segera dengan data awal agar form tidak kosong atau menunggu
+    setModal({ mode: 'edit', job })
     setLoadingDetailId(job.id_pekerjaan)
     try {
       const currentJob = await getPekerjaanById(job.id_pekerjaan)
-      setModal({ mode: 'edit', job: currentJob })
+      if (currentJob) {
+        setModal({ mode: 'edit', job: currentJob })
+      }
     } catch (detailError) {
-      showToast(`Detail pekerjaan gagal dimuat: ${detailError.message}`, 'error')
+      console.warn('Gagal memuat detail backend tambahan, menggunakan data proyek aktif:', detailError.message)
     } finally {
       setLoadingDetailId(null)
     }
@@ -3074,7 +3145,7 @@ function DataPekerjaan() {
                           {job.metode_lokasi === 'wfh' ? (
                             <span className="inline-flex items-center gap-1.5 w-fit text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/80">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-                              <span>WFH · lokasi bebas</span>
+                              <span>Tugas Luar / Mobile</span>
                             </span>
                           ) : job.latitude && job.longitude ? (
                             <a
@@ -3290,9 +3361,11 @@ function DataPekerjaan() {
           initialTab={modal.initialTab || 'overview'}
           onClose={() => setModal(null)}
           onRefresh={loadData}
+          onEdit={(jobToEdit) => editJob(jobToEdit)}
         />
       ) : modal && (modal.mode === 'create' || modal.mode === 'edit') ? (
         <ProjectWizardModal
+          key={modal.job?.id_pekerjaan ? `edit-${modal.job.id_pekerjaan}` : 'create'}
           mode={modal.mode}
           job={modal.job}
           onClose={() => setModal(null)}

@@ -754,7 +754,7 @@ export default function RekapAbsensiPekerja({
                             <div className="flex items-center justify-between gap-2 text-[11px] border-t border-slate-200/50 pt-2">
                               <span className="text-slate-400">Aturan Lokasi:</span>
                               {job.metode_lokasi === 'wfh' ? (
-                                <span className="font-bold text-emerald-700">WFH · Bebas Radius</span>
+                                <span className="font-bold text-emerald-700">Tugas Luar / Mobile · Bebas Radius</span>
                               ) : job.titik_lokasi ? (
                                 <a
                                   href={jobMapUrl}

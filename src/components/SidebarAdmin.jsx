@@ -161,7 +161,7 @@ const menuItems = [
     match: (p) => p.startsWith('/admin/pengeluaran') || p.startsWith('/admin/pemasukan') || p.startsWith('/admin/approval-pengeluaran') 
   },
   { 
-    label: 'Gaji', 
+    label: 'Gaji dan Slip Gaji', 
     icon: 'payroll', 
     match: (p) => p.startsWith('/admin/gaji') || p.startsWith('/admin/detail-jam') || p.startsWith('/admin/kontribusi') 
   },

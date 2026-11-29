@@ -24,12 +24,6 @@ export default function SlotAssignmentModal({
   const [selectedKaryawanId, setSelectedKaryawanId] = useState('')
   const [jenisUpah, setJenisUpah] = useState('per_bulan')
   const [nominalUpah, setNominalUpah] = useState('')
-  const [tanggalPenugasan, setTanggalPenugasan] = useState(() => {
-    return projectCalendar.tanggal_mulai ? String(projectCalendar.tanggal_mulai).slice(0, 10) : new Date().toISOString().slice(0, 10)
-  })
-  const [tanggalSelesaiTugas, setTanggalSelesaiTugas] = useState(() => {
-    return projectCalendar.target_selesai ? String(projectCalendar.target_selesai).slice(0, 10) : ''
-  })
   const [izinkanBentrok, setIzinkanBentrok] = useState(false)
   const [filterOnlyMatching, setFilterOnlyMatching] = useState(true)
 
@@ -167,14 +161,21 @@ export default function SlotAssignmentModal({
     setSubmitError('')
 
     try {
+      const effectiveTglMulai = projectCalendar.tanggal_mulai
+        ? String(projectCalendar.tanggal_mulai).slice(0, 10)
+        : new Date().toISOString().slice(0, 10)
+      const effectiveTglSelesai = projectCalendar.target_selesai
+        ? String(projectCalendar.target_selesai).slice(0, 10)
+        : undefined
+
       await createPenugasan({
         id_karyawan: Number(selectedKaryawanId),
         id_pekerjaan: Number(idPekerjaan),
         id_role_budget: Number(roleBudget.id_role_budget),
         jenis_upah: jenisUpah,
         nominal_upah: Number(nominalUpah),
-        tanggal_penugasan: tanggalPenugasan || undefined,
-        tanggal_selesai_tugas: tanggalSelesaiTugas || undefined,
+        tanggal_penugasan: effectiveTglMulai,
+        tanggal_selesai_tugas: effectiveTglSelesai,
         izinkan_bentrok: izinkanBentrok,
       })
 
@@ -412,32 +413,6 @@ export default function SlotAssignmentModal({
               <span className="font-bold text-blue-700">
                 {Number(nominalUpah) > 0 ? `${formatRupiah(nominalUpah)} ${roleUnitLimits.unitLabel}` : '—'}
               </span>
-            </div>
-          </div>
-
-          {/* Periode Penugasan Individu */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Tanggal Mulai Tugas
-              </label>
-              <input
-                type="date"
-                value={tanggalPenugasan}
-                onChange={(e) => setTanggalPenugasan(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Tanggal Selesai Tugas (Opsional)
-              </label>
-              <input
-                type="date"
-                value={tanggalSelesaiTugas}
-                onChange={(e) => setTanggalSelesaiTugas(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-              />
             </div>
           </div>
 

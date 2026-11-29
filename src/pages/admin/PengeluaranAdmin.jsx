@@ -37,7 +37,8 @@ import {
   Banknote,
   ShieldCheck,
   History,
-  Info
+  Info,
+  Wallet
 } from 'lucide-react';
 import { 
   PengeluaranService, 
@@ -224,6 +225,16 @@ export default function PengeluaranAdmin({ currentUser }) {
     bukti_pengembalian: null,
     bukti_pengembalian_preview: '',
   });
+
+  // Modal Rincian Penyaluran Kas Perusahaan & Aliran Kas
+  const [showPemasukanKasModal, setShowPemasukanKasModal] = useState(false);
+  const [pemasukanModalTab, setPemasukanModalTab] = useState('penyaluran'); // 'penyaluran' | 'pemasukan'
+  const [searchPenyaluranModal, setSearchPenyaluranModal] = useState('');
+
+  // Modal Rincian Pengeluaran Disetujui (Belanja Operasional Kantor)
+  const [showPengeluaranDisetujuiModal, setShowPengeluaranDisetujuiModal] = useState(false);
+  const [searchPengeluaranModal, setSearchPengeluaranModal] = useState('');
+  const [filterKategoriModal, setFilterKategoriModal] = useState('');
 
   // Print Ref
   const printLaporanRef = useRef(null);
@@ -892,6 +903,94 @@ export default function PengeluaranAdmin({ currentUser }) {
       </span>
     );
   };
+
+  // Helper format hari, tanggal, dan jam secara rapi dan akurat
+  const formatHariTanggalJam = (dateVal, fallbackTime = null) => {
+    if (!dateVal) return '-';
+    try {
+      let d;
+      let str = String(dateVal).trim();
+      if (str.includes(' ') && !str.includes('T')) {
+        str = str.replace(' ', 'T');
+      }
+      d = new Date(str);
+      if (isNaN(d.getTime())) {
+        d = new Date(str + (fallbackTime ? 'T' + fallbackTime : 'T00:00:00'));
+      }
+      if (isNaN(d.getTime())) return String(dateVal);
+
+      const hari = new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(d);
+      const tgl = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+      const strRaw = String(dateVal);
+      const hasExplicitTime = strRaw.includes(':') || fallbackTime;
+      if (hasExplicitTime) {
+        const jam = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+        return `${hari}, ${tgl} • ${jam} WIB`;
+      }
+      return `${hari}, ${tgl}`;
+    } catch (err) {
+      return String(dateVal);
+    }
+  };
+
+  // Sisa Uang Kas Kantor / Kas Utama = Total Pemasukan Kas - Penyaluran ke PJ + Pengembalian ke Kantor
+  const sisaKasUtama = useMemo(() => {
+    const totalMasuk = Number(summaryData?.total_pemasukan_perusahaan || 0);
+    const totalDisalurkan = Number(summaryData?.total_dana_disalurkan || 0);
+    const totalKembali = Number(summaryData?.total_pengembalian_diverifikasi || summaryData?.total_pengembalian_dana || 0);
+    return Math.max(0, totalMasuk - totalDisalurkan + totalKembali);
+  }, [summaryData]);
+
+  // Filter list penyaluran dana ke PJ untuk Modal Aliran Kas Perusahaan
+  const listPenyaluranModal = useMemo(() => {
+    const list = danaKantorList.filter(d => d.jenis_transaksi === 'penyaluran_dana');
+    if (!searchPenyaluranModal.trim()) return list;
+    const q = searchPenyaluranModal.toLowerCase();
+    return list.filter(item => 
+      (item.nama_penanggung_jawab || '').toLowerCase().includes(q) ||
+      (item.penerima_dana || '').toLowerCase().includes(q) ||
+      (item.nama_pekerjaan || '').toLowerCase().includes(q) ||
+      (item.tujuan_penggunaan || '').toLowerCase().includes(q) ||
+      (item.keterangan || '').toLowerCase().includes(q) ||
+      (item.nomor_transaksi || '').toLowerCase().includes(q)
+    );
+  }, [danaKantorList, searchPenyaluranModal]);
+
+  // Filter list kas masuk perusahaan untuk Modal Aliran Kas Perusahaan
+  const listPemasukanModal = useMemo(() => {
+    const list = danaKantorList.filter(d => d.jenis_transaksi === 'pemasukan_kas');
+    if (!searchPenyaluranModal.trim()) return list;
+    const q = searchPenyaluranModal.toLowerCase();
+    return list.filter(item => 
+      (item.sumber_dana || '').toLowerCase().includes(q) ||
+      (item.pemberi_dana || '').toLowerCase().includes(q) ||
+      (item.penerima_dana || '').toLowerCase().includes(q) ||
+      (item.tujuan_penggunaan || '').toLowerCase().includes(q) ||
+      (item.keterangan || '').toLowerCase().includes(q) ||
+      (item.nomor_transaksi || '').toLowerCase().includes(q)
+    );
+  }, [danaKantorList, searchPenyaluranModal]);
+
+  // Filter list belanja disetujui untuk Modal Rincian Pengeluaran Disetujui
+  const listPengeluaranDisetujuiModal = useMemo(() => {
+    let list = pengeluaranList.filter(p => p.status_verifikasi === 'disetujui' && p.jenis_dana === 'kantor');
+    if (filterKategoriModal) {
+      list = list.filter(p => p.kategori === filterKategoriModal);
+    }
+    if (searchPengeluaranModal.trim()) {
+      const q = searchPengeluaranModal.toLowerCase();
+      list = list.filter(p => 
+        (p.nama_karyawan || '').toLowerCase().includes(q) ||
+        (p.nama_penanggung_jawab || '').toLowerCase().includes(q) ||
+        (p.nama_pekerjaan || '').toLowerCase().includes(q) ||
+        (p.keterangan || '').toLowerCase().includes(q) ||
+        (p.nomor_transaksi || '').toLowerCase().includes(q) ||
+        (p.nomor_kwitansi || '').toLowerCase().includes(q) ||
+        (p.kategori || '').toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [pengeluaranList, searchPengeluaranModal, filterKategoriModal]);
 
   return (
     <>
@@ -1688,74 +1787,119 @@ export default function PengeluaranAdmin({ currentUser }) {
           {/* ------------------------------------------------------------ */}
           {activeSubTab === 'dana_kantor' && (
             <div className="space-y-6">
-              {/* Summary Cards Subtab A */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <button
-                  type="button"
-                  onClick={() => setFilterJenisDanaTrans('pemasukan_kas')}
-                  className={`p-4 rounded-xl text-left transition shadow-xs cursor-pointer ${
-                    filterJenisDanaTrans === 'pemasukan_kas'
-                      ? 'border-2 border-blue-500 bg-blue-50/50 ring-2 ring-blue-500/20'
-                      : 'bg-white border border-slate-200/80 hover:border-blue-300 hover:bg-slate-50/50'
-                  }`}
-                  title="Klik untuk melihat buku kas masuk bendahara"
-                >
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Pemasukan Kas Perusahaan</span>
-                    <ArrowDownLeft className="w-4 h-4 text-blue-600" />
-                  </div>
-                  <div className="mt-2 text-xl font-bold text-blue-900">
-                    {formatRupiah(summaryData?.total_pemasukan_perusahaan || 0)}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Dana masuk ke kas utama • Klik filter</div>
-                </button>
+              {/* ============================================================== */}
+              {/* RINGKASAN KAS: 2 BARIS (ATAS: PEMASUKAN & SISA, BAWAH: PENYALURAN, SALDO PJ, BELANJA) */}
+              {/* ============================================================== */}
+              <div className="space-y-4">
+                {/* Baris 1: Pemasukan Kas Perusahaan & Sisa Uang Kas Kantor/Utama (Sejajar/Berdampingan) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* 1. Pemasukan Kas Perusahaan (Klik untuk Rincian Riwayat Penyaluran) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowPemasukanKasModal(true)}
+                    className="p-4 rounded-xl text-left transition shadow-xs cursor-pointer bg-white border border-blue-200/90 hover:border-blue-500 hover:bg-blue-50/40 hover:shadow-md group relative overflow-hidden"
+                    title="Klik untuk melihat rincian riwayat kemana uang kas perusahaan disalurkan"
+                  >
+                    <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+                      <span className="flex items-center gap-1.5 text-blue-900 font-bold">
+                        <ArrowDownLeft className="w-4 h-4 text-blue-600" />
+                        Pemasukan Kas Perusahaan
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 group-hover:bg-blue-600 group-hover:text-white transition">
+                        <Eye className="w-3 h-3" />
+                        Klik Rincian &amp; Riwayat Aliran
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-black text-blue-900 tracking-tight">
+                      {formatRupiah(summaryData?.total_pemasukan_perusahaan || 0)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
+                      <span>Total modal kas masuk perusahaan</span>
+                      <span className="text-blue-600 font-medium group-hover:underline">Klik untuk rincian riwayat &rarr;</span>
+                    </div>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setFilterJenisDanaTrans('penyaluran_dana')}
-                  className={`p-4 rounded-xl text-left transition shadow-xs cursor-pointer ${
-                    filterJenisDanaTrans === 'penyaluran_dana'
-                      ? 'border-2 border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-500/20'
-                      : 'bg-white border border-slate-200/80 hover:border-indigo-300 hover:bg-slate-50/50'
-                  }`}
-                  title="Klik untuk melihat penyaluran modal ke PJ"
-                >
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Penyaluran Dana ke PJ</span>
-                    <ArrowUpRight className="w-4 h-4 text-indigo-600" />
+                  {/* 2. Sisa Uang Kas (Kas Kantor / Utama) */}
+                  <div className="p-4 rounded-xl text-left bg-gradient-to-br from-white to-slate-50/90 border border-slate-200/90 shadow-xs relative overflow-hidden">
+                    <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+                      <span className="flex items-center gap-1.5 text-slate-800 font-bold">
+                        <Wallet className="w-4 h-4 text-teal-600" />
+                        Sisa Uang Kas (Kas Kantor / Utama)
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                        Saldo Kas Kantor Tersedia
+                      </span>
+                    </div>
+                    <div className="mt-2 text-2xl font-black text-teal-800 tracking-tight">
+                      {formatRupiah(sisaKasUtama)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      Sisa kas yang belum disalurkan di kas kantor (Pemasukan - Disalurkan ke PJ + Pengembalian)
+                    </div>
                   </div>
-                  <div className="mt-2 text-xl font-bold text-indigo-900">
-                    {formatRupiah(summaryData?.total_dana_disalurkan || 0)}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Dana operasional ke penanggung jawab • Klik filter</div>
-                </button>
-
-                <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Pengeluaran Disetujui</span>
-                    <Receipt className="w-4 h-4 text-emerald-600" />
-                  </div>
-                  <div className="mt-2 text-xl font-bold text-emerald-700">
-                    {formatRupiah(summaryData?.uang_kantor_disetujui || 0)}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Belanja operasional terverifikasi</div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setFilterJenisDanaTrans('penyaluran_dana')}
-                  className="bg-white p-4 rounded-xl border border-slate-200/80 hover:border-amber-300 hover:bg-slate-50/50 text-left transition shadow-xs cursor-pointer"
-                  title="Klik untuk memantau sisa saldo di tangan PJ"
-                >
-                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-                    <span>Saldo Dipegang Seluruh PJ</span>
-                    <CreditCard className="w-4 h-4 text-amber-600" />
+                {/* Baris 2: Penyaluran Dana ke PJ, Saldo Dipegang Seluruh PJ, Pengeluaran Disetujui */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* 1. Penyaluran Dana ke PJ */}
+                  <button
+                    type="button"
+                    onClick={() => setFilterJenisDanaTrans('penyaluran_dana')}
+                    className={`p-4 rounded-xl text-left transition shadow-xs cursor-pointer ${
+                      filterJenisDanaTrans === 'penyaluran_dana'
+                        ? 'border-2 border-indigo-500 bg-indigo-50/50 ring-2 ring-indigo-500/20'
+                        : 'bg-white border border-slate-200/80 hover:border-indigo-300 hover:bg-slate-50/50'
+                    }`}
+                    title="Klik untuk memfilter transaksi penyaluran modal ke PJ"
+                  >
+                    <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+                      <span className="font-semibold text-slate-700">Penyaluran Dana ke PJ</span>
+                      <ArrowUpRight className="w-4 h-4 text-indigo-600" />
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-indigo-900">
+                      {formatRupiah(summaryData?.total_dana_disalurkan || 0)}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">Dana operasional ke penanggung jawab • Klik filter</div>
+                  </button>
+
+                  {/* 2. Saldo Dipegang Seluruh PJ */}
+                  <div 
+                    className="bg-white p-4 rounded-xl border border-slate-200/80 text-left shadow-xs"
+                    title="Total sisa modal di tangan seluruh penanggung jawab lapangan"
+                  >
+                    <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+                      <span className="font-semibold text-slate-700">Saldo Dipegang Seluruh PJ</span>
+                      <CreditCard className="w-4 h-4 text-amber-600" />
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-amber-700">
+                      {formatRupiah(summaryData?.total_saldo_penanggung_jawab || 0)}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">Sisa dana di tangan penanggung jawab lapangan</div>
                   </div>
-                  <div className="mt-2 text-xl font-bold text-amber-700">
-                    {formatRupiah(summaryData?.total_saldo_penanggung_jawab || 0)}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Sisa dana di tangan penanggung jawab • Klik pantau</div>
-                </button>
+
+                  {/* 3. Pengeluaran Disetujui (Klik untuk Detail Belanja) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowPengeluaranDisetujuiModal(true)}
+                    className="bg-white p-4 rounded-xl border border-emerald-200/90 hover:border-emerald-500 hover:bg-emerald-50/40 text-left transition shadow-xs cursor-pointer group hover:shadow-md relative overflow-hidden"
+                    title="Klik untuk melihat rincian kemana saja uang dibelanjakan (pembukuan kas)"
+                  >
+                    <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
+                      <span className="font-semibold text-emerald-900">Pengeluaran Disetujui</span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 group-hover:bg-emerald-600 group-hover:text-white transition">
+                        <Eye className="w-3 h-3" />
+                        Klik Detail Belanja
+                      </span>
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-emerald-700">
+                      {formatRupiah(summaryData?.uang_kantor_disetujui || 0)}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5 flex items-center justify-between">
+                      <span>Belanja operasional terverifikasi</span>
+                      <span className="text-emerald-600 font-medium group-hover:underline">Klik detail belanja &rarr;</span>
+                    </div>
+                  </button>
+                </div>
               </div>
 
               {/* Segmented Switcher Antara Penyaluran PJ vs Pemasukan Kas Bendahara */}
@@ -4206,6 +4350,482 @@ export default function PengeluaranAdmin({ currentUser }) {
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs cursor-pointer"
               >
                 Tutup Pratinjau
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL 1: RINCIAN & RIWAYAT PENYALURAN KAS PERUSAHAAN           */}
+      {/* ============================================================== */}
+      {showPemasukanKasModal && (
+        <Modal
+          isOpen={showPemasukanKasModal}
+          onClose={() => setShowPemasukanKasModal(false)}
+          title="Rincian & Riwayat Aliran Kas Perusahaan"
+          maxWidth="max-w-5xl"
+        >
+          <div className="space-y-5">
+            {/* Header Description */}
+            <div className="p-3.5 bg-blue-50/70 border border-blue-200/80 rounded-xl text-xs text-blue-900 flex items-start gap-3">
+              <Building className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Pembukuan Transparansi Aliran Kas Perusahaan:</span>
+                <p className="mt-0.5 text-blue-800 leading-relaxed">
+                  Menyajikan rincian lengkap aliran dana kas perusahaan: modal masuk kas, kepada siapa dana kas diberikan (Penanggung Jawab), jumlah nominalnya, peruntukan/kebutuhan penggunaan, serta waktu serah terima (hari, tanggal, dan jam).
+                </p>
+              </div>
+            </div>
+
+            {/* Financial Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-blue-50/60 p-3 rounded-xl border border-blue-200">
+                <div className="text-[11px] font-semibold text-blue-700">Total Pemasukan Kas</div>
+                <div className="text-lg font-black text-blue-950 mt-1">
+                  {formatRupiah(summaryData?.total_pemasukan_perusahaan || 0)}
+                </div>
+                <div className="text-[10px] text-blue-600 mt-0.5">Modal kas perusahaan</div>
+              </div>
+              <div className="bg-indigo-50/60 p-3 rounded-xl border border-indigo-200">
+                <div className="text-[11px] font-semibold text-indigo-700">Disalurkan ke PJ</div>
+                <div className="text-lg font-black text-indigo-950 mt-1">
+                  {formatRupiah(summaryData?.total_dana_disalurkan || 0)}
+                </div>
+                <div className="text-[10px] text-indigo-600 mt-0.5">Modal kerja di lapangan</div>
+              </div>
+              <div className="bg-teal-50/60 p-3 rounded-xl border border-teal-200">
+                <div className="text-[11px] font-semibold text-teal-700">Sisa di Kas Kantor (Utama)</div>
+                <div className="text-lg font-black text-teal-950 mt-1">
+                  {formatRupiah(sisaKasUtama)}
+                </div>
+                <div className="text-[10px] text-teal-600 mt-0.5">Kas belum disalurkan</div>
+              </div>
+              <div className="bg-amber-50/60 p-3 rounded-xl border border-amber-200">
+                <div className="text-[11px] font-semibold text-amber-700">Saldo di Tangan Seluruh PJ</div>
+                <div className="text-lg font-black text-amber-950 mt-1">
+                  {formatRupiah(summaryData?.total_saldo_penanggung_jawab || 0)}
+                </div>
+                <div className="text-[10px] text-amber-600 mt-0.5">Sisa modal di lapangan</div>
+              </div>
+            </div>
+
+            {/* Tab Navigation in Modal */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPemasukanModalTab('penyaluran')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    pemasukanModalTab === 'penyaluran'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>Riwayat Penyaluran ke PJ ({danaKantorList.filter(d => d.jenis_transaksi === 'penyaluran_dana').length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPemasukanModalTab('pemasukan')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    pemasukanModalTab === 'pemasukan'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <ArrowDownLeft className="w-3.5 h-3.5" />
+                  <span>Riwayat Kas Masuk Perusahaan ({danaKantorList.filter(d => d.jenis_transaksi === 'pemasukan_kas').length})</span>
+                </button>
+              </div>
+
+              {/* Search input in modal */}
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchPenyaluranModal}
+                  onChange={(e) => setSearchPenyaluranModal(e.target.value)}
+                  placeholder="Cari nama PJ, keperluan, proyek..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* TAB CONTENT: PENYALURAN KE PJ */}
+            {pemasukanModalTab === 'penyaluran' && (
+              <div className="space-y-3">
+                {listPenyaluranModal.length === 0 ? (
+                  <div className="text-center py-8 bg-slate-50 rounded-xl border border-slate-200 text-slate-500 text-xs">
+                    Tidak ditemukan data penyaluran dana ke PJ.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 max-h-[50vh] overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-100/90 text-slate-600 uppercase font-bold text-[10px] tracking-wider sticky top-0 z-10">
+                        <tr>
+                          <th className="py-2.5 px-3">Hari, Tanggal &amp; Jam</th>
+                          <th className="py-2.5 px-3">Diberikan ke Siapa (PJ)</th>
+                          <th className="py-2.5 px-3">Proyek &amp; Keperluan Penggunaan</th>
+                          <th className="py-2.5 px-3 text-right">Jumlah Dana</th>
+                          <th className="py-2.5 px-3 text-center">Status Realisasi</th>
+                          <th className="py-2.5 px-3 text-center">Bukti</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {listPenyaluranModal.map((item, idx) => (
+                          <tr key={item.id_dana || idx} className="hover:bg-slate-50/80 transition">
+                            <td className="py-3 px-3 align-top whitespace-nowrap">
+                              <div className="font-semibold text-slate-800">
+                                {formatHariTanggalJam(item.created_at || item.tanggal)}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                {item.nomor_transaksi || `KAS-${item.id_dana}`}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top">
+                              <div className="font-bold text-slate-900 flex items-center gap-1">
+                                <User className="w-3 h-3 text-indigo-600 shrink-0" />
+                                {item.nama_penanggung_jawab || item.penerima_dana || 'Penanggung Jawab'}
+                              </div>
+                              {item.kode_pj && (
+                                <div className="text-[10px] text-slate-500 font-mono">
+                                  Kode: {item.kode_pj}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 align-top">
+                              <div className="font-semibold text-slate-800">
+                                {item.tujuan_penggunaan || item.keterangan || 'Operasional Lapangan'}
+                              </div>
+                              <div className="text-[11px] text-indigo-600 mt-0.5 flex items-center gap-1 font-medium">
+                                <Briefcase className="w-3 h-3" />
+                                {item.nama_pekerjaan || 'Operasional Umum'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top text-right whitespace-nowrap">
+                              <div className="font-bold text-indigo-700 text-sm">
+                                {formatRupiah(item.nominal)}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top text-center whitespace-nowrap">
+                              <div className="text-[11px] font-medium text-slate-700">
+                                Terpakai: <span className="font-bold text-emerald-600">{formatRupiah(item.terpakai || 0)}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                Sisa di PJ: <span className="font-bold text-amber-600">{formatRupiah(item.sisa_dana || 0)}</span>
+                              </div>
+                              <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                Number(item.sisa_dana || 0) <= 0 && Number(item.terpakai || 0) > 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : Number(item.terpakai || 0) > 0
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {Number(item.sisa_dana || 0) <= 0 && Number(item.terpakai || 0) > 0
+                                  ? 'Habis Terpakai'
+                                  : Number(item.terpakai || 0) > 0
+                                  ? 'Sebagian Terpakai'
+                                  : 'Belum Ada Belanja'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 align-top text-center whitespace-nowrap">
+                              {item.bukti_transaksi ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewImage(getFileUrl(item.bukti_transaksi))}
+                                  className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Lihat Bukti Serah Terima / Transfer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>Bukti</span>
+                                </button>
+                              ) : (
+                                <span className="text-slate-300">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB CONTENT: KAS MASUK PERUSAHAAN */}
+            {pemasukanModalTab === 'pemasukan' && (
+              <div className="space-y-3">
+                {listPemasukanModal.length === 0 ? (
+                  <div className="text-center py-8 bg-slate-50 rounded-xl border border-slate-200 text-slate-500 text-xs">
+                    Tidak ditemukan data riwayat kas masuk perusahaan.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 max-h-[50vh] overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-100/90 text-slate-600 uppercase font-bold text-[10px] tracking-wider sticky top-0 z-10">
+                        <tr>
+                          <th className="py-2.5 px-3">Hari, Tanggal &amp; Jam</th>
+                          <th className="py-2.5 px-3">Sumber Dana &amp; Pemberi</th>
+                          <th className="py-2.5 px-3">Penerima Kas Kantor</th>
+                          <th className="py-2.5 px-3">Peruntukan / Keterangan</th>
+                          <th className="py-2.5 px-3 text-right">Nominal Kas Masuk</th>
+                          <th className="py-2.5 px-3 text-center">Bukti Setor</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {listPemasukanModal.map((item, idx) => (
+                          <tr key={item.id_dana || idx} className="hover:bg-slate-50/80 transition">
+                            <td className="py-3 px-3 align-top whitespace-nowrap">
+                              <div className="font-semibold text-slate-800">
+                                {formatHariTanggalJam(item.created_at || item.tanggal)}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                {item.nomor_transaksi || `KAS-IN-${item.id_dana}`}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top">
+                              <div className="font-bold text-blue-900">
+                                {item.sumber_dana || 'Kas Utama Perusahaan'}
+                              </div>
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                Diserahkan oleh: <span className="font-semibold">{item.pemberi_dana || 'Bendahara Kantor'}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top">
+                              <div className="font-semibold text-slate-800">
+                                {item.penerima_dana || 'Kasir / Bendahara'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top">
+                              <div className="font-medium text-slate-800">
+                                {item.tujuan_penggunaan || item.keterangan || 'Setoran Modal Kas Kantor'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top text-right whitespace-nowrap">
+                              <div className="font-bold text-blue-700 text-sm">
+                                {formatRupiah(item.nominal)}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 align-top text-center whitespace-nowrap">
+                              {item.bukti_transaksi ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewImage(getFileUrl(item.bukti_transaksi))}
+                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Lihat Bukti Setor / Transfer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>Slip Setor</span>
+                                </button>
+                              ) : (
+                                <span className="text-slate-300">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-between pt-3 border-t border-slate-200 text-xs">
+              <span className="text-slate-500">
+                Total kas perusahaan tercatat: <strong className="text-slate-800">{formatRupiah(summaryData?.total_pemasukan_perusahaan || 0)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPemasukanKasModal(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition cursor-pointer"
+              >
+                Tutup Rincian
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL 2: RINCIAN PENGELUARAN DISETUJUI (DETAIL PEMBUKUAN)      */}
+      {/* ============================================================== */}
+      {showPengeluaranDisetujuiModal && (
+        <Modal
+          isOpen={showPengeluaranDisetujuiModal}
+          onClose={() => setShowPengeluaranDisetujuiModal(false)}
+          title="Rincian Pembukuan Pengeluaran Disetujui"
+          maxWidth="max-w-5xl"
+        >
+          <div className="space-y-5">
+            {/* Header Description */}
+            <div className="p-3.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl text-xs text-emerald-900 flex items-start gap-3">
+              <Receipt className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Pembukuan Transaksi Belanja Operasional Kantor Terverifikasi:</span>
+                <p className="mt-0.5 text-emerald-800 leading-relaxed">
+                  Daftar seluruh transaksi belanja operasional uang kantor yang telah diverifikasi dan disetujui. Memuat rincian nama pembeli/pengaju, penanggung jawab (PJ), keperluan belanja, proyek terkait, waktu transaksi (hari, tanggal, dan jam), serta bukti nota fisik/kwitansi.
+                </p>
+              </div>
+            </div>
+
+            {/* Financial Summary Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="bg-emerald-50/60 p-3.5 rounded-xl border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-semibold text-emerald-800">Total Pengeluaran Kantor Disetujui</div>
+                  <div className="text-2xl font-black text-emerald-900 mt-1">
+                    {formatRupiah(summaryData?.uang_kantor_disetujui || 0)}
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-semibold text-slate-700">Jumlah Kwitansi / Transaksi Disetujui</div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">
+                    {listPengeluaranDisetujuiModal.length} <span className="text-sm font-semibold text-slate-500">Nota Terverifikasi</span>
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center font-bold">
+                  <Receipt className="w-6 h-6" />
+                </div>
+              </div>
+            </div>
+
+            {/* Filters in Modal */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchPengeluaranModal}
+                  onChange={(e) => setSearchPengeluaranModal(e.target.value)}
+                  placeholder="Cari barang, pekerja, PJ, proyek..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Filter className="w-3.5 h-3.5 text-slate-400" />
+                <select
+                  value={filterKategoriModal}
+                  onChange={(e) => setFilterKategoriModal(e.target.value)}
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                >
+                  <option value="">Semua Kategori Belanja</option>
+                  <option value="operasional">Operasional</option>
+                  <option value="material">Material / Barang</option>
+                  <option value="alat">Peralatan / Tools</option>
+                  <option value="konsumsi">Konsumsi</option>
+                  <option value="transportasi">Transportasi / Bensin</option>
+                  <option value="lainnya">Lain-lain</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Table of Approved Expenses */}
+            {listPengeluaranDisetujuiModal.length === 0 ? (
+              <div className="text-center py-8 bg-slate-50 rounded-xl border border-slate-200 text-slate-500 text-xs">
+                Tidak ditemukan data pengeluaran kantor yang disetujui.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 max-h-[50vh] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-100/90 text-slate-600 uppercase font-bold text-[10px] tracking-wider sticky top-0 z-10">
+                    <tr>
+                      <th className="py-2.5 px-3">Hari, Tanggal &amp; Jam</th>
+                      <th className="py-2.5 px-3">Dibelanjakan Oleh &amp; PJ</th>
+                      <th className="py-2.5 px-3">Keperluan Belanja &amp; Kategori</th>
+                      <th className="py-2.5 px-3">Proyek Terkait</th>
+                      <th className="py-2.5 px-3 text-right">Nominal Disetujui</th>
+                      <th className="py-2.5 px-3 text-center">Bukti Nota</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {listPengeluaranDisetujuiModal.map((item, idx) => (
+                      <tr key={item.id_pengeluaran || idx} className="hover:bg-slate-50/80 transition">
+                        <td className="py-3 px-3 align-top whitespace-nowrap">
+                          <div className="font-semibold text-slate-800">
+                            {formatHariTanggalJam(item.created_at || item.tanggal)}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            {item.nomor_transaksi || item.nomor_kwitansi || `#EXP-${item.id_pengeluaran}`}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          <div className="font-bold text-slate-900 flex items-center gap-1">
+                            <User className="w-3 h-3 text-slate-500 shrink-0" />
+                            {item.nama_karyawan || '-'}
+                          </div>
+                          <div className="text-[10px] text-indigo-600 font-medium mt-0.5">
+                            PJ: {item.nama_penanggung_jawab || '-'}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          <div className="font-semibold text-slate-800">
+                            {item.keterangan || '-'}
+                          </div>
+                          <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 capitalize">
+                            {item.kategori || 'Operasional'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          <div className="font-medium text-slate-900">
+                            {item.nama_pekerjaan || 'Operasional Umum'}
+                          </div>
+                          {item.lokasi_pekerjaan && (
+                            <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                              <MapPin className="w-2.5 h-2.5" />
+                              {item.lokasi_pekerjaan}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 align-top text-right whitespace-nowrap">
+                          <div className="font-bold text-emerald-700 text-sm">
+                            {formatRupiah(item.nominal_disetujui || item.nominal)}
+                          </div>
+                          <div className="text-[10px] text-emerald-600 font-medium mt-0.5">
+                            Status: Disetujui
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 align-top text-center whitespace-nowrap">
+                          {item.foto_kwitansi ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImage(getFileUrl(item.foto_kwitansi))}
+                              className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title="Lihat Foto Kwitansi / Nota Fisik"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>Nota</span>
+                            </button>
+                          ) : (
+                            <span className="text-slate-300">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-between pt-3 border-t border-slate-200 text-xs">
+              <span className="text-slate-500">
+                Total belanja uang kantor diverifikasi: <strong className="text-emerald-700">{formatRupiah(summaryData?.uang_kantor_disetujui || 0)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPengeluaranDisetujuiModal(false)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition cursor-pointer"
+              >
+                Tutup Rincian
               </button>
             </div>
           </div>

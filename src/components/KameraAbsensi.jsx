@@ -37,6 +37,8 @@ export default function KameraAbsensi({
   const [catatan, setCatatan] = useState('')
   const [isOvernight, setIsOvernight] = useState(false)
   const [capturedNtp, setCapturedNtp] = useState(null)
+  const [isTugasLuar, setIsTugasLuar] = useState(false)
+  const [alasanTugasLuar, setAlasanTugasLuar] = useState('')
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -231,11 +233,18 @@ export default function KameraAbsensi({
 
   const handleSubmitFoto = async () => {
     if (!snapshot || !lokasi?.coordText || !isLocationAllowed || isSubmitting) return
+    const finalNoteParts = []
+    if (isTugasLuar) {
+      finalNoteParts.push(`[Tugas Luar: ${alasanTugasLuar.trim() || 'Antar Barang / Dinas Lapangan'}]`)
+    }
+    if (catatan.trim()) {
+      finalNoteParts.push(catatan.trim())
+    }
     await onCapture?.({
       foto: snapshot,
       titik_lokasi: lokasi.coordText,
       lokasi,
-      catatan: catatan.trim(),
+      catatan: finalNoteParts.join(' ').trim(),
       is_overnight: isOvernight,
     })
   }
@@ -245,15 +254,17 @@ export default function KameraAbsensi({
   const radiusMeters = Number(job?.radius_meter || 100)
   const distanceMeters = calculateDistanceMeters(lokasi?.coordText, job?.titik_lokasi)
   const locationMeta = isWfh
-    ? { label: 'WFH · lokasi bebas', toneClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20' }
-    : getLocationMatchMeta(
-    distanceMeters,
-    Boolean(job?.titik_lokasi && String(job.titik_lokasi).trim()),
-    Boolean(lokasi?.coordText),
-    radiusMeters,
-  )
+    ? { label: 'Tugas Luar / Mobile · Bebas Radius', toneClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20' }
+    : isTugasLuar
+      ? { label: 'Tugas Luar · Izin Lapangan', toneClass: 'bg-blue-50 text-blue-700 ring-1 ring-blue-600/20' }
+      : getLocationMatchMeta(
+        distanceMeters,
+        Boolean(job?.titik_lokasi && String(job.titik_lokasi).trim()),
+        Boolean(lokasi?.coordText),
+        radiusMeters,
+      )
   const hasJobCoords = Boolean(job?.titik_lokasi && String(job.titik_lokasi).trim())
-  const isLocationAllowed = Boolean(lokasi?.coordText) && (isWfh || (hasJobCoords && distanceMeters !== null && distanceMeters <= radiusMeters))
+  const isLocationAllowed = Boolean(lokasi?.coordText) && (isWfh || isTugasLuar || (hasJobCoords && distanceMeters !== null && distanceMeters <= radiusMeters))
   const isJobRunning = String(job?.status || '') === 'berjalan'
   const canSubmitAttendance = isLocationAllowed && (!isMasuk || isJobRunning)
   const attendanceBlockMessage = !isWfh && !hasJobCoords
@@ -261,7 +272,7 @@ export default function KameraAbsensi({
     : !lokasi?.coordText
       ? (lokasiError || 'Aktifkan GPS dan deteksi lokasi Anda untuk melanjutkan.')
       : !isWfh && !isLocationAllowed
-        ? `Lokasi Anda di luar radius pekerjaan (${distanceMeters} m dari batas ${radiusMeters} m). Mendekat ke titik kerja untuk melanjutkan.`
+        ? `Lokasi Anda di luar radius pekerjaan (${distanceMeters} m dari batas ${radiusMeters} m). Jika sedang antar barang atau dinas luar, aktifkan opsi Tugas Luar di bawah.`
         : (isMasuk && !isJobRunning ? 'Absensi masuk hanya dapat dilakukan saat status pekerjaan Sedang Berjalan.' : '')
   const headerAccent = isMasuk ? 'text-emerald-700' : 'text-rose-700'
   const jobMapUrl = getGoogleMapsUrl(job?.titik_lokasi)
@@ -408,6 +419,35 @@ export default function KameraAbsensi({
         {!canSubmitAttendance && (
           <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
             {attendanceBlockMessage}
+          </div>
+        )}
+
+        {!isWfh && distanceMeters !== null && distanceMeters > radiusMeters && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50/80 p-3.5 space-y-2 text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-blue-900">
+              <span>🚚 Sedang Antar Barang / Tugas di Luar Lokasi Proyek?</span>
+            </div>
+            <p className="text-[11px] text-blue-800 leading-relaxed">
+              Jika hari ini Anda ditugaskan mengantar besi/material ke tempat lain, aktifkan opsi di bawah agar absensi dapat dikirim ke Admin:
+            </p>
+            <label className="flex cursor-pointer items-center gap-2 pt-1 font-semibold text-slate-800">
+              <input
+                type="checkbox"
+                checked={isTugasLuar}
+                onChange={(e) => setIsTugasLuar(e.target.checked)}
+                className="h-4 w-4 rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>Saya sedang tugas luar / antar barang di lokasi ini</span>
+            </label>
+            {isTugasLuar && (
+              <input
+                type="text"
+                value={alasanTugasLuar}
+                onChange={(e) => setAlasanTugasLuar(e.target.value)}
+                placeholder="Keterangan tugas (Contoh: Antar besi ke gudang / customer)"
+                className="w-full rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+              />
+            )}
           </div>
         )}
 

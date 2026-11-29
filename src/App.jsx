@@ -554,7 +554,7 @@ function AdminLayoutWrapper() {
   } else if (path.startsWith('/admin/pengeluaran') || path.startsWith('/admin/pemasukan') || path.startsWith('/admin/approval-pengeluaran')) {
     activeItem = 'Pengeluaran & Kwitansi'
   } else if (path.startsWith('/admin/gaji') || path.startsWith('/admin/detail-jam') || path.startsWith('/admin/kontribusi')) {
-    activeItem = 'Gaji'
+    activeItem = 'Gaji dan Slip Gaji'
   } else if (path.startsWith('/admin/pekerjaan') || path.startsWith('/admin/master-role')) {
     activeItem = 'Data Pekerjaan'
   } else if (path.startsWith('/admin/karyawan')) {
@@ -574,7 +574,7 @@ function AdminLayoutWrapper() {
     else if (item === 'Rekap Absensi') navigate('/admin/rekap-absensi')
     else if (item === 'Penugasan') navigate('/admin/penugasan')
     else if (item === 'Pengeluaran & Kwitansi' || item === 'Pengeluaran & Kuitansi') navigate('/admin/pengeluaran')
-    else if (item === 'Gaji' || item === 'Penggajian Karyawan' || item === 'Penggajian') navigate('/admin/gaji')
+    else if (item === 'Gaji dan Slip Gaji' || item === 'Gaji & Slip Gaji' || item === 'Gaji' || item === 'Penggajian Karyawan' || item === 'Penggajian') navigate('/admin/gaji')
     else if (item === 'Data Pekerjaan') navigate('/admin/pekerjaan')
     else if (item === 'Data Karyawan') navigate('/admin/karyawan')
     else if (item === 'Master Role' || item === 'Master Role & Hierarki') navigate('/admin/master-role')
