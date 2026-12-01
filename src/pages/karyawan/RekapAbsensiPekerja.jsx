@@ -442,7 +442,15 @@ export default function RekapAbsensiPekerja({
     })
   }
 
-  const handleCameraSubmit = async ({ foto, titik_lokasi, catatan, is_overnight }) => {
+  const handleCameraSubmit = async ({
+    foto,
+    titik_lokasi,
+    catatan,
+    is_overnight,
+    konfirmasi_jam_pulang,
+    selisih_pulang_menit,
+    catatan_pulang,
+  }) => {
     if (!cameraSession) return
     setIsSubmitting(true)
     setSubmitError('')
@@ -473,6 +481,9 @@ export default function RekapAbsensiPekerja({
           foto_pulang: foto,
           id_pekerjaan: cameraSession.job?.id_pekerjaan,
           id_karyawan: normalizedWorkerId || cameraSession.activeAbsensi?.id_karyawan,
+          konfirmasi_jam_pulang,
+          selisih_pulang_menit,
+          catatan_pulang,
         })
         setFeedback({
           type: 'success',

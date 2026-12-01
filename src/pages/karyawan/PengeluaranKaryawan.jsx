@@ -86,6 +86,7 @@ export default function PengeluaranKaryawan({ currentUser }) {
   const [setorKeterangan, setSetorKeterangan] = useState('');
   const [setorFile, setSetorFile] = useState(null);
   const [setorPreview, setSetorPreview] = useState('');
+  const [compressingSetorPhoto, setCompressingSetorPhoto] = useState(false);
   const [setorError, setSetorError] = useState('');
   const [setorSubmitting, setSetorSubmitting] = useState(false);
 
@@ -256,9 +257,10 @@ export default function PengeluaranKaryawan({ currentUser }) {
         savedPercent: savedPercent > 0 ? savedPercent : 0
       });
     } catch (err) {
-      console.warn('Gagal kompres gambar di browser, menggunakan file asli:', err);
-      setSelectedFile(file);
-      setFilePreview(URL.createObjectURL(file));
+      console.warn('Gagal mengompres gambar di browser:', err);
+      setModalError('Foto tidak dapat dikompres. Silakan pilih foto lain.');
+      setSelectedFile(null);
+      setFilePreview('');
       setCompressionStats(null);
     } finally {
       setCompressing(false);
@@ -477,13 +479,17 @@ export default function PengeluaranKaryawan({ currentUser }) {
       setSetorError('File bukti pengembalian harus berupa gambar.');
       return;
     }
+    setCompressingSetorPhoto(true);
     try {
       const compressed = await compressImage(file, { maxWidth: 1600, quality: 0.78 });
       setSetorFile(compressed.file);
       setSetorPreview(URL.createObjectURL(compressed.file));
     } catch {
-      setSetorFile(file);
-      setSetorPreview(URL.createObjectURL(file));
+      setSetorError('Foto tidak dapat dikompres. Silakan pilih foto lain.');
+      setSetorFile(null);
+      setSetorPreview('');
+    } finally {
+      setCompressingSetorPhoto(false);
     }
     e.target.value = '';
   };
@@ -2153,10 +2159,10 @@ export default function PengeluaranKaryawan({ currentUser }) {
               </button>
               <button
                 type="submit"
-                disabled={setorSubmitting}
+                disabled={setorSubmitting || compressingSetorPhoto}
                 className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
               >
-                {setorSubmitting ? 'Mengirim...' : 'Kirim Pengembalian Sisa'}
+                {compressingSetorPhoto ? 'Mengompres foto...' : setorSubmitting ? 'Mengirim...' : 'Kirim Pengembalian Sisa'}
               </button>
             </div>
           </form>

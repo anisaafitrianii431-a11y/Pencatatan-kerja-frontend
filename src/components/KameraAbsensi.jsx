@@ -6,6 +6,51 @@ import {
   getLocationMatchMeta,
 } from '../utils/geoLocation.js'
 import { getSyncedJakartaNow, syncNtpTime } from '../utils/ntpTime.js'
+import { compressImage, fileToDataUrl } from '../utils/imageCompressor.js'
+
+function parseTimeMinutes(timeStr) {
+  if (!timeStr) return null
+  const [h, m] = String(timeStr).split(':').map(Number)
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null
+  return h * 60 + m
+}
+
+function formatDiffLabel(diffMenit) {
+  const abs = Math.abs(Number(diffMenit) || 0)
+  const j = Math.floor(abs / 60)
+  const m = abs % 60
+  if (j > 0 && m > 0) return `${j} jam ${m} menit`
+  if (j > 0) return `${j} jam`
+  return `${m} menit`
+}
+
+function evaluateDepartureSchedule(actualJam, standardJam = '17:00:00', isOvernight = false) {
+  const actualMinRaw = parseTimeMinutes(actualJam)
+  const stdStr = standardJam || '17:00:00'
+  const stdMin = parseTimeMinutes(stdStr)
+  if (actualMinRaw === null || stdMin === null) {
+    return {
+      status: 'sesuai',
+      diffMinutes: 0,
+      standardShort: stdStr.slice(0, 5),
+      actualShort: actualJam ? String(actualJam).slice(0, 5) : '—',
+    }
+  }
+  let actualMin = actualMinRaw
+  if (isOvernight && actualMin < stdMin) {
+    actualMin += 1440
+  }
+  const diffMinutes = actualMin - stdMin
+  let status = 'sesuai'
+  if (diffMinutes > 5) status = 'lebih'
+  else if (diffMinutes < -5) status = 'kurang'
+  return {
+    status,
+    diffMinutes,
+    standardShort: stdStr.slice(0, 5),
+    actualShort: String(actualJam).slice(0, 5),
+  }
+}
 
 /**
  * KameraAbsensi — Dialog kamera langsung (<dialog> native) + GPS untuk absensi pekerjaan.
@@ -39,6 +84,11 @@ export default function KameraAbsensi({
   const [capturedNtp, setCapturedNtp] = useState(null)
   const [isTugasLuar, setIsTugasLuar] = useState(false)
   const [alasanTugasLuar, setAlasanTugasLuar] = useState('')
+  const [showDepartureConfirm, setShowDepartureConfirm] = useState(false)
+  const [processingPhoto, setProcessingPhoto] = useState(false)
+  const [konfirmasiJamPulang, setKonfirmasiJamPulang] = useState('sesuai')
+  const [selisihPulangMenit, setSelisihPulangMenit] = useState(0)
+  const [catatanPulang, setCatatanPulang] = useState('')
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -193,12 +243,15 @@ export default function KameraAbsensi({
     }
   }
 
-  const handleAmbilFoto = () => {
-    if (!videoRef.current || !canvasRef.current) return
+  const handleAmbilFoto = async () => {
+    if (!videoRef.current || !canvasRef.current || processingPhoto) return
     const video = videoRef.current
     const canvas = canvasRef.current
-    canvas.width = video.videoWidth || 1280
-    canvas.height = video.videoHeight || 720
+    const sourceWidth = video.videoWidth || 1280
+    const sourceHeight = video.videoHeight || 720
+    const scale = Math.min(1, 1280 / sourceWidth, 1280 / sourceHeight)
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale))
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale))
 
     const ctx = canvas.getContext('2d')
     ctx.save()
@@ -209,11 +262,32 @@ export default function KameraAbsensi({
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
     ctx.restore()
 
-    const dataURL = canvas.toDataURL('image/jpeg', 0.82)
-    setCapturedNtp(getSyncedJakartaNow())
+    setProcessingPhoto(true)
+    let dataURL
+    try {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78))
+      if (!blob) throw new Error('Foto kamera tidak dapat diproses.')
+      const photoFile = new File([blob], `absensi_${Date.now()}.jpg`, { type: 'image/jpeg' })
+      const compressed = await compressImage(photoFile, { maxWidth: 1280, maxHeight: 1280, quality: 0.78 })
+      dataURL = await fileToDataUrl(compressed.file)
+    } catch (error) {
+      setErrorMsg(error?.message || 'Gagal mengompres foto absensi. Silakan coba lagi.')
+      setProcessingPhoto(false)
+      return
+    }
+    setProcessingPhoto(false)
+    const ntpNow = getSyncedJakartaNow()
+    setCapturedNtp(ntpNow)
     setSnapshot(dataURL)
     stopCameraStream()
     setFase('preview')
+    if (mode === 'pulang') {
+      const actualTime = ntpNow?.jam || new Date().toTimeString().slice(0, 8)
+      const evalDep = evaluateDepartureSchedule(actualTime, job?.jam_pulang_standar || '17:00:00', isOvernight)
+      setKonfirmasiJamPulang(evalDep.status)
+      setSelisihPulangMenit(evalDep.diffMinutes)
+      setShowDepartureConfirm(true)
+    }
     if (!lokasi?.coordText && !loadingLokasi) {
       fetchCurrentLocation()
     }
@@ -222,6 +296,7 @@ export default function KameraAbsensi({
   const handleUlangi = () => {
     setSnapshot(null)
     setCapturedNtp(null)
+    setShowDepartureConfirm(false)
     startCamera(facingMode)
   }
 
@@ -246,6 +321,9 @@ export default function KameraAbsensi({
       lokasi,
       catatan: finalNoteParts.join(' ').trim(),
       is_overnight: isOvernight,
+      konfirmasi_jam_pulang: mode === 'pulang' ? konfirmasiJamPulang : undefined,
+      selisih_pulang_menit: mode === 'pulang' ? selisihPulangMenit : undefined,
+      catatan_pulang: mode === 'pulang' ? catatanPulang.trim() : undefined,
     })
   }
 
@@ -541,15 +619,58 @@ export default function KameraAbsensi({
                 />
               </div>
             ) : (
-              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isOvernight}
-                  onChange={(e) => setIsOvernight(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                />
-                <span>Shift malam (pekerjaan melewati pukul 00:00)</span>
-              </label>
+              <div className="space-y-2.5">
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isOvernight}
+                    onChange={(e) => {
+                      const nextOvernight = e.target.checked
+                      setIsOvernight(nextOvernight)
+                      const actualTime = capturedNtp?.jam || new Date().toTimeString().slice(0, 8)
+                      const evalDep = evaluateDepartureSchedule(actualTime, job?.jam_pulang_standar || '17:00:00', nextOvernight)
+                      setKonfirmasiJamPulang(evalDep.status)
+                      setSelisihPulangMenit(evalDep.diffMinutes)
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Shift malam (pekerjaan melewati pukul 00:00)</span>
+                </label>
+
+                {/* Ringkasan Status Konfirmasi Jam Pulang */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3.5 py-2.5 text-xs">
+                  <div>
+                    <p className="font-bold text-slate-800">
+                      Konfirmasi Jam Pulang:{' '}
+                      <span
+                        className={
+                          konfirmasiJamPulang === 'sesuai'
+                            ? 'text-emerald-700'
+                            : konfirmasiJamPulang === 'lebih'
+                              ? 'text-blue-700'
+                              : 'text-amber-700'
+                        }
+                      >
+                        {konfirmasiJamPulang === 'sesuai'
+                          ? 'Sesuai Jadwal'
+                          : konfirmasiJamPulang === 'lebih'
+                            ? `Lebih dari Jadwal (+${formatDiffLabel(selisihPulangMenit)})`
+                            : `Kurang dari Jadwal (-${formatDiffLabel(selisihPulangMenit)})`}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Jadwal pulang: {(job?.jam_pulang_standar || '17:00').slice(0, 5)} WIB • Aktual: {(capturedNtp?.jamMenit || '—')} WIB
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDepartureConfirm(true)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    Ubah Konfirmasi
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -575,7 +696,7 @@ export default function KameraAbsensi({
               type="button"
               id="btn-ambil-foto"
               onClick={handleAmbilFoto}
-              disabled={loadingLokasi || !canSubmitAttendance || isSubmitting}
+              disabled={loadingLokasi || !canSubmitAttendance || isSubmitting || processingPhoto}
               className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               📸 Ambil Foto Langsung
@@ -628,6 +749,163 @@ export default function KameraAbsensi({
           </button>
         )}
       </div>
+
+      {/* POP-UP KONFIRMASI JAM PULANG SETELAH AMBIL FOTO */}
+      {showDepartureConfirm && !isMasuk && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="border-b border-slate-100 bg-gradient-to-r from-slate-900 to-slate-800 px-5 py-4 text-white">
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <span>⏰ Konfirmasi Jam Pulang Pekerjaan</span>
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-300">
+                Konfirmasikan kesesuaian jam pulang Anda agar dapat ditinjau Admin saat persetujuan absensi.
+              </p>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {/* Perbandingan Jam */}
+              <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Jam Pulang Ditetapkan</span>
+                  <strong className="font-mono text-sm text-slate-900">
+                    {(job?.jam_pulang_standar || '17:00').slice(0, 5)} WIB
+                  </strong>
+                </div>
+                <div className="text-right">
+                  <span className="text-[11px] text-slate-500 block">Jam Pulang Aktual</span>
+                  <strong className="font-mono text-sm text-rose-700">
+                    {capturedNtp?.jamMenit || '—'} WIB
+                  </strong>
+                </div>
+                <div className="col-span-2 border-t border-slate-200 pt-2 flex items-center justify-between">
+                  <span className="text-slate-600 font-medium">Selisih Waktu:</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      selisihPulangMenit > 5
+                        ? 'bg-blue-100 text-blue-800'
+                        : selisihPulangMenit < -5
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {selisihPulangMenit > 5
+                      ? `Lebih +${formatDiffLabel(selisihPulangMenit)}`
+                      : selisihPulangMenit < -5
+                        ? `Kurang -${formatDiffLabel(selisihPulangMenit)}`
+                        : 'Tepat Waktu / Sesuai Jadwal'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Pilihan Konfirmasi */}
+              <div className="space-y-2">
+                <p className="font-bold text-slate-800">Pilih Konfirmasi Jam Pulang:</p>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                    konfirmasiJamPulang === 'sesuai'
+                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/30'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="konfirmasi_pulang"
+                    value="sesuai"
+                    checked={konfirmasiJamPulang === 'sesuai'}
+                    onChange={() => setKonfirmasiJamPulang('sesuai')}
+                    className="mt-0.5 h-4 w-4 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">✅ Sesuai jam yang ditetapkan</span>
+                    <span className="text-[11px] text-slate-500">Jam pulang sesuai dengan jadwal kerja proyek.</span>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                    konfirmasiJamPulang === 'lebih'
+                      ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-500/30'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="konfirmasi_pulang"
+                    value="lebih"
+                    checked={konfirmasiJamPulang === 'lebih'}
+                    onChange={() => setKonfirmasiJamPulang('lebih')}
+                    className="mt-0.5 h-4 w-4 text-blue-600 focus:ring-blue-500"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">⏱️ Lebih dari jam yang ditetapkan</span>
+                    <span className="text-[11px] text-slate-500">Pulang melewati jadwal karena lembur / penyelesaian tugas.</span>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                    konfirmasiJamPulang === 'kurang'
+                      ? 'border-amber-500 bg-amber-50/70 ring-1 ring-amber-500/30'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="konfirmasi_pulang"
+                    value="kurang"
+                    checked={konfirmasiJamPulang === 'kurang'}
+                    onChange={() => setKonfirmasiJamPulang('kurang')}
+                    className="mt-0.5 h-4 w-4 text-amber-600 focus:ring-amber-500"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">⚠️ Kurang dari jam yang ditetapkan</span>
+                    <span className="text-[11px] text-slate-500">Pulang lebih awal sebelum jam pulang standar proyek.</span>
+                  </div>
+                </label>
+              </div>
+
+              {/* Alasan / Keterangan Opsional */}
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Keterangan / Alasan Kepulangan (Opsional, dilihat oleh Admin)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={255}
+                  value={catatanPulang}
+                  onChange={(e) => setCatatanPulang(e.target.value)}
+                  placeholder="Contoh: Pekerjaan hari ini selesai lebih cepat / Lembur pemasangan kabel..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setShowDepartureConfirm(false)}
+                disabled={isSubmitting}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cek Foto Dulu
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting || loadingLokasi || !canSubmitAttendance}
+                onClick={async () => {
+                  setShowDepartureConfirm(false)
+                  await handleSubmitFoto()
+                }}
+                className="flex-1 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 disabled:opacity-50"
+              >
+                {isSubmitting ? 'Mengirim...' : '✅ Konfirmasi & Kirim Absen'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </dialog>
   )
 }

@@ -17,6 +17,7 @@ import {
 import { AbsensiService, PengeluaranService, PekerjaanService, getFileUrl } from '../../services/api';
 import { getSyncedJakartaNow, subscribeNtpSync, syncNtpTime } from '../../utils/ntpTime';
 import Modal from '../../components/Modal';
+import { compressImage, fileToDataUrl } from '../../utils/imageCompressor';
 
 export default function AbsensiKaryawan({ currentUser }) {
   const [ntpNow, setNtpNow] = useState(() => getSyncedJakartaNow());
@@ -54,6 +55,7 @@ export default function AbsensiKaryawan({ currentUser }) {
   const [klaimKeterangan, setKlaimKeterangan] = useState('');
   const [klaimFotoBase64, setKlaimFotoBase64] = useState('');
   const [klaimFotoPreview, setKlaimFotoPreview] = useState('');
+  const [compressingKlaimPhoto, setCompressingKlaimPhoto] = useState(false);
 
   const formatRupiah = (val) => {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val || 0);
@@ -186,19 +188,24 @@ export default function AbsensiKaryawan({ currentUser }) {
   };
 
   // Handler Foto Nota Kuitansi
-  const handleFotoChange = (e) => {
+  const handleFotoChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
       setErrorMsg('Ukuran file foto maksimal 5 MB');
       return;
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setKlaimFotoBase64(reader.result);
-      setKlaimFotoPreview(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setCompressingKlaimPhoto(true);
+    try {
+      const { file: compressedFile } = await compressImage(file, { maxWidth: 1600, maxHeight: 1600, quality: 0.78 });
+      const dataUrl = await fileToDataUrl(compressedFile);
+      setKlaimFotoBase64(dataUrl);
+      setKlaimFotoPreview(dataUrl);
+    } catch {
+      setErrorMsg('Gagal mengompres foto. Silakan pilih foto lain.');
+    } finally {
+      setCompressingKlaimPhoto(false);
+    }
   };
 
   // Aksi 3: Submit Klaim Pengeluaran Material Pribadi
@@ -879,11 +886,11 @@ export default function AbsensiKaryawan({ currentUser }) {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || compressingKlaimPhoto}
               className="px-5 py-2 rounded-xl text-white font-bold transition shadow cursor-pointer"
               style={{ backgroundColor: '#b81d52' }}
             >
-              {submitting ? 'Mengajukan...' : 'Ajukan Klaim & Unggah Nota'}
+              {compressingKlaimPhoto ? 'Mengompres foto...' : submitting ? 'Mengajukan...' : 'Ajukan Klaim & Unggah Nota'}
             </button>
           </div>
         </form>

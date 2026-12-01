@@ -4,6 +4,7 @@ import AvatarKaryawan from '../../components/AvatarKaryawan.jsx'
 import HeaderHalamanKaryawan from '../../components/HeaderHalamanKaryawan.jsx'
 import { formatCurrency } from '../../utils/formatters.js'
 import { compressImage, fileToDataUrl } from '../../utils/imageCompressor.js'
+import { isStrongPassword, passwordPolicyMessage } from '../../utils/passwordPolicy.js'
 
 const WORKER_SETTINGS_KEY = 'pam_worker_settings'
 
@@ -117,8 +118,8 @@ function validatePasswordValues(values) {
   }
   if (!values.password_baru) {
     errors.password_baru = 'Kata sandi baru wajib diisi.'
-  } else if (values.password_baru.length < 6) {
-    errors.password_baru = 'Kata sandi baru minimal 6 karakter.'
+  } else if (!isStrongPassword(values.password_baru)) {
+    errors.password_baru = passwordPolicyMessage
   }
   if (!values.konfirmasi_password) {
     errors.konfirmasi_password = 'Konfirmasi kata sandi baru wajib diisi.'
@@ -758,7 +759,7 @@ function PengaturanPekerja({
               Ubah Kata Sandi Akun
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Gunakan kata sandi yang kuat (minimal 6 karakter) dan jangan bagikan ke orang lain.
+              Gunakan kata sandi kuat (minimal 10 karakter, berisi huruf dan angka) dan jangan bagikan ke orang lain.
             </p>
           </div>
 
@@ -818,7 +819,7 @@ function PengaturanPekerja({
                   autoComplete="new-password"
                   className="worker-validated-field w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pr-11 text-sm font-medium text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   id="pw-new"
-                  minLength={6}
+                  minLength={10}
                   name="password_baru"
                   onChange={(e) => handlePasswordFieldChange('password_baru', e.target.value)}
                   ref={pwNewRef}
@@ -854,7 +855,7 @@ function PengaturanPekerja({
                   autoComplete="new-password"
                   className="worker-validated-field w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pr-11 text-sm font-medium text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   id="pw-confirm"
-                  minLength={6}
+                  minLength={10}
                   name="konfirmasi_password"
                   onChange={(e) => handlePasswordFieldChange('konfirmasi_password', e.target.value)}
                   ref={pwConfirmRef}
