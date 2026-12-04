@@ -159,6 +159,7 @@ export default function PengeluaranAdmin({ currentUser }) {
   // Modal Verifikasi Reimbursement (Setujui dengan Nominal Disetujui atau Tolak)
   const [verifyReimburseModal, setVerifyReimburseModal] = useState(null);
   const [approvedNominalInput, setApprovedNominalInput] = useState('');
+  const [metodePersetujuanReimburse, setMetodePersetujuanReimburse] = useState('gaji');
   const [verifyReimburseNote, setVerifyReimburseNote] = useState('');
   const [savingVerifyReimburse, setSavingVerifyReimburse] = useState(false);
 
@@ -548,9 +549,23 @@ export default function PengeluaranAdmin({ currentUser }) {
   };
 
   // Reimbursement Actions
+  const getSisaReimbursement = (item) => Math.max(
+    0,
+    Number(item.nominal_disetujui ?? item.nominal ?? 0) -
+      Number(item.total_dibayar || 0) - Number(item.dibayar_via_gaji || 0),
+  );
+  const canPayDirectReimbursement = (item) => (
+    item.jenis_dana === 'pribadi' &&
+    item.status_verifikasi === 'disetujui' &&
+    item.metode_pembayaran_reimbursement === 'langsung' &&
+    getSisaReimbursement(item) > 0 &&
+    !['sudah', 'lunas', 'via_gaji'].includes(item.status_reimbursement)
+  );
+
   const handleOpenVerifyReimburse = (item) => {
     setVerifyReimburseModal(item);
     setApprovedNominalInput(item.nominal_disetujui || item.nominal || '');
+    setMetodePersetujuanReimburse(item.metode_pembayaran_reimbursement || 'gaji');
     setVerifyReimburseNote('');
   };
 
@@ -563,7 +578,8 @@ export default function PengeluaranAdmin({ currentUser }) {
         verifyReimburseModal.id_pengeluaran,
         status,
         verifyReimburseNote.trim(),
-        status === 'disetujui' ? Number(approvedNominalInput) : 0
+        status === 'disetujui' ? Number(approvedNominalInput) : 0,
+        metodePersetujuanReimburse
       );
       setSuccessMsg(`Pengajuan reimbursement ${verifyReimburseModal.nama_karyawan} berhasil ${status === 'disetujui' ? 'disetujui' : 'ditolak'}!`);
       setVerifyReimburseModal(null);
@@ -577,7 +593,7 @@ export default function PengeluaranAdmin({ currentUser }) {
 
   const handleOpenBayarReimburse = (item) => {
     setBayarReimburseModal(item);
-    const sisa = Number(item.sisa_pembayaran ?? (item.nominal_disetujui || item.nominal) ?? 0);
+    const sisa = getSisaReimbursement(item);
     setNominalBayarReimburse(sisa > 0 ? sisa : '');
     setTanggalBayarReimburse(new Date().toISOString().slice(0, 10));
     setMetodeBayarReimburse('transfer');
@@ -597,9 +613,13 @@ export default function PengeluaranAdmin({ currentUser }) {
       return;
     }
 
-    const sisaTagihan = Number(bayarReimburseModal.sisa_pembayaran ?? (bayarReimburseModal.nominal_disetujui || bayarReimburseModal.nominal) ?? 0);
+    const sisaTagihan = getSisaReimbursement(bayarReimburseModal);
     if (nominal > (sisaTagihan + 0.01)) {
       setErrorMsg(`Nominal pembayaran (Rp ${nominal.toLocaleString('id-ID')}) melebihi sisa tagihan (Rp ${sisaTagihan.toLocaleString('id-ID')}).`);
+      return;
+    }
+    if (!buktiBayarReimburseFile) {
+      setErrorMsg('Unggah bukti pembayaran sebelum mencatat pembayaran reimbursement.');
       return;
     }
 
@@ -853,7 +873,21 @@ export default function PengeluaranAdmin({ currentUser }) {
     );
   };
 
-  const renderReimburseStatusBadge = (status) => {
+  const renderReimburseStatusBadge = (status, metode = 'langsung') => {
+    if (status === 'via_gaji') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Dibayar via Gaji
+        </span>
+      );
+    }
+    if (status === 'menunggu_gaji' || (metode === 'gaji' && ['disetujui', 'sebagian'].includes(status))) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+          <Clock className="w-3.5 h-3.5 text-blue-600" /> Menunggu Pelunasan Gaji
+        </span>
+      );
+    }
     if (status === 'sudah') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -1511,12 +1545,16 @@ export default function PengeluaranAdmin({ currentUser }) {
                                     {renderStatusBadge(row.status_verifikasi)}
                                     {row.jenis_dana === 'pribadi' && row.status_verifikasi === 'disetujui' && (
                                       <div className="mt-1">
-                                        {row.status_reimbursement === 'sudah' || row.status_ganti === 'sudah' ? (
+                                        {row.status_reimbursement === 'via_gaji' ? (
+                                          <span className="text-[10px] text-emerald-700 font-bold block">Dibayar via Gaji</span>
+                                        ) : row.status_reimbursement === 'sudah' || row.status_ganti === 'sudah' ? (
                                           <span className="text-[10px] text-emerald-700 font-bold block">Lunas (Terbayar)</span>
                                         ) : row.status_reimbursement === 'sebagian' ? (
                                           <span className="text-[10px] text-amber-700 font-bold block">Dibayar Sebagian</span>
+                                        ) : row.metode_pembayaran_reimbursement === 'gaji' ? (
+                                          <span className="text-[10px] text-blue-700 font-medium block">Menunggu Pelunasan Gaji</span>
                                         ) : (
-                                          <span className="text-[10px] text-blue-700 font-medium block">Menunggu Bayar/Slip</span>
+                                          <span className="text-[10px] text-blue-700 font-medium block">Menunggu Pembayaran Langsung</span>
                                         )}
                                       </div>
                                     )}
@@ -1532,6 +1570,17 @@ export default function PengeluaranAdmin({ currentUser }) {
                                       >
                                         <Eye className="w-3.5 h-3.5 text-slate-600" />
                                       </button>
+
+                                      {canPayDirectReimbursement(row) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenBayarReimburse(row)}
+                                          className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                          title="Catat pembayaran reimbursement langsung"
+                                        >
+                                          <Banknote className="w-3 h-3" /> Bayar
+                                        </button>
+                                      )}
 
                                       {/* Aksi Persetujuan / Penolakan jika Menunggu */}
                                       {isPending && (
@@ -1683,12 +1732,16 @@ export default function PengeluaranAdmin({ currentUser }) {
                             {renderStatusBadge(row.status_verifikasi)}
                             {row.jenis_dana === 'pribadi' && row.status_verifikasi === 'disetujui' && (
                               <div className="mt-1">
-                                {row.status_reimbursement === 'sudah' || row.status_ganti === 'sudah' ? (
+                                {row.status_reimbursement === 'via_gaji' ? (
+                                  <span className="text-[10px] text-emerald-700 font-bold block">Dibayar via Gaji</span>
+                                ) : row.status_reimbursement === 'sudah' || row.status_ganti === 'sudah' ? (
                                   <span className="text-[10px] text-emerald-700 font-bold block">Lunas (Terbayar)</span>
                                 ) : row.status_reimbursement === 'sebagian' ? (
                                   <span className="text-[10px] text-amber-700 font-bold block">Dibayar Sebagian</span>
+                                ) : row.metode_pembayaran_reimbursement === 'gaji' ? (
+                                  <span className="text-[10px] text-blue-700 font-medium block">Menunggu Pelunasan Gaji</span>
                                 ) : (
-                                  <span className="text-[10px] text-blue-700 font-medium block">Menunggu Bayar/Slip</span>
+                                  <span className="text-[10px] text-blue-700 font-medium block">Menunggu Pembayaran Langsung</span>
                                 )}
                               </div>
                             )}
@@ -1704,6 +1757,17 @@ export default function PengeluaranAdmin({ currentUser }) {
                               >
                                 <Eye className="w-3.5 h-3.5 text-slate-600" />
                               </button>
+
+                              {canPayDirectReimbursement(row) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBayarReimburse(row)}
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Catat pembayaran reimbursement langsung"
+                                >
+                                  <Banknote className="w-3 h-3" /> Bayar
+                                </button>
+                              )}
 
                               {/* Aksi Persetujuan / Penolakan jika Menunggu */}
                               {isPending && (
@@ -2480,7 +2544,7 @@ export default function PengeluaranAdmin({ currentUser }) {
                     <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
                       <div className="text-slate-500 text-xs font-medium">Telah Dibayarkan</div>
                       <div className="mt-1 text-lg font-bold text-emerald-700">
-                        {formatRupiah(reimbursementList.reduce((acc, cur) => acc + Number(cur.total_dibayar || 0), 0))}
+                        {formatRupiah(reimbursementList.reduce((acc, cur) => acc + Number(cur.total_dibayar || 0) + Number(cur.dibayar_via_gaji || 0), 0))}
                       </div>
                       <div className="text-[11px] text-slate-400">Dana telah cair ke pekerja</div>
                     </div>
@@ -2559,7 +2623,8 @@ export default function PengeluaranAdmin({ currentUser }) {
                             filteredReimbursement.map((row) => {
                               const sisa = Number(row.sisa_pembayaran ?? 0);
                               const isApproved = row.status_verifikasi === 'disetujui';
-                              const isLunas = row.status_reimbursement === 'sudah' || (isApproved && sisa <= 0 && Number(row.total_dibayar || 0) > 0);
+                              const isViaGaji = row.metode_pembayaran_reimbursement === 'gaji';
+                              const isLunas = ['sudah', 'lunas', 'via_gaji'].includes(row.status_reimbursement) || (isApproved && sisa <= 0 && Number(row.total_dibayar || 0) > 0);
 
                               return (
                                 <tr key={row.id_pengeluaran} className="hover:bg-slate-50/70 transition-colors">
@@ -2612,7 +2677,7 @@ export default function PengeluaranAdmin({ currentUser }) {
                                   </td>
 
                                   <td className="px-4 py-3 text-right font-semibold text-emerald-700">
-                                    {formatRupiah(row.total_dibayar)}
+                                    {formatRupiah(Number(row.total_dibayar || 0) + Number(row.dibayar_via_gaji || 0))}
                                   </td>
 
                                   <td className="px-4 py-3 text-right font-bold">
@@ -2622,7 +2687,7 @@ export default function PengeluaranAdmin({ currentUser }) {
                                   </td>
 
                                   <td className="px-4 py-3 text-center">
-                                    {renderReimburseStatusBadge(row.status_reimbursement)}
+                                    {renderReimburseStatusBadge(row.status_reimbursement, row.metode_pembayaran_reimbursement)}
                                   </td>
 
                                   <td className="px-4 py-3 text-center">
@@ -2647,7 +2712,7 @@ export default function PengeluaranAdmin({ currentUser }) {
                                       )}
 
                                       {/* Bayar jika Disetujui & Belum Lunas */}
-                                      {isApproved && !isLunas && (
+                                      {isApproved && !isLunas && !isViaGaji && (
                                         <button
                                           onClick={() => handleOpenBayarReimburse(row)}
                                           className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] flex items-center gap-1 shadow-xs cursor-pointer"
@@ -3156,7 +3221,7 @@ export default function PengeluaranAdmin({ currentUser }) {
               <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-blue-900">Status Reimbursement:</span>
-                  <div>{renderReimburseStatusBadge(selectedExpense.status_reimbursement)}</div>
+                <div>{renderReimburseStatusBadge(selectedExpense.status_reimbursement, selectedExpense.metode_pembayaran_reimbursement)}</div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 pt-1 border-t border-blue-200/60 text-xs">
                   <div>
@@ -3343,6 +3408,18 @@ export default function PengeluaranAdmin({ currentUser }) {
               </span>
             </div>
 
+            <div className="space-y-2">
+              <p className="font-bold text-slate-700">Cara Pembayaran Reimbursement</p>
+              <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 ${metodePersetujuanReimburse === 'gaji' ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500/20' : 'border-slate-200'}`}>
+                <input type="radio" name="metode_persetujuan_reimburse" checked={metodePersetujuanReimburse === 'gaji'} onChange={() => setMetodePersetujuanReimburse('gaji')} className="mt-0.5" />
+                <span><b className="block text-slate-900">Bersama pembayaran gaji</b><span className="text-[11px] text-slate-500">Masuk ke rincian gaji dan berstatus menunggu sampai gaji lunas.</span></span>
+              </label>
+              <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 ${metodePersetujuanReimburse === 'langsung' ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500/20' : 'border-slate-200'}`}>
+                <input type="radio" name="metode_persetujuan_reimburse" checked={metodePersetujuanReimburse === 'langsung'} onChange={() => setMetodePersetujuanReimburse('langsung')} className="mt-0.5" />
+                <span><b className="block text-slate-900">Dibayar langsung</b><span className="text-[11px] text-slate-500">Catat tanggal, nominal, dan bukti pembayaran melalui menu Bayar Reimbursement.</span></span>
+              </label>
+            </div>
+
             <div>
               <label className="font-bold text-slate-700 block mb-1">
                 Catatan Verifikasi (Opsional jika disetujui, Wajib jika ditolak)
@@ -3359,10 +3436,8 @@ export default function PengeluaranAdmin({ currentUser }) {
             <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-blue-900 text-[11px] flex items-start gap-2">
               <CreditCard className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <div>
-                <span className="font-bold block mb-0.5">Integrasi Penggajian & Reimbursement:</span>
-                <span>
-                  Nominal yang disetujui akan otomatis masuk sebagai <b>Penggantian Biaya (Reimbursement)</b> pada <b>Slip Gaji</b> bulanan karyawan di menu Gaji, atau dapat dicairkan langsung via menu Bayar Reimbursement.
-                </span>
+                <span className="font-bold block mb-0.5">Status pembayaran tercatat otomatis:</span>
+                <span>Pilih satu metode di atas. Reimbursement yang dibayar langsung tidak masuk lagi ke gaji. Jika pembayaran gaji belum lunas, klaim tetap menunggu pelunasan gaji.</span>
               </div>
             </div>
 
@@ -3409,7 +3484,7 @@ export default function PengeluaranAdmin({ currentUser }) {
               <div className="border-t border-blue-200/60 pt-1.5 flex justify-between items-center text-sm">
                 <span className="font-bold text-blue-900">Sisa yang Harus Dibayar:</span>
                 <span className="font-extrabold text-rose-600">
-                  {formatRupiah(bayarReimburseModal.sisa_pembayaran ?? (bayarReimburseModal.nominal_disetujui || bayarReimburseModal.nominal))}
+                {formatRupiah(getSisaReimbursement(bayarReimburseModal))}
                 </span>
               </div>
             </div>
@@ -3430,7 +3505,7 @@ export default function PengeluaranAdmin({ currentUser }) {
                 <label className="font-bold text-slate-700">Nominal Pembayaran (Rp) <span className="text-rose-500">*</span></label>
                 <button
                   type="button"
-                  onClick={() => setNominalBayarReimburse(Number(bayarReimburseModal.sisa_pembayaran ?? (bayarReimburseModal.nominal_disetujui || bayarReimburseModal.nominal) ?? 0))}
+                  onClick={() => setNominalBayarReimburse(getSisaReimbursement(bayarReimburseModal))}
                   className="text-blue-600 font-bold hover:underline text-[11px] cursor-pointer"
                 >
                   Bayar Lunas Penuh
@@ -3513,6 +3588,7 @@ export default function PengeluaranAdmin({ currentUser }) {
               <input
                 type="file"
                 accept="image/*,application/pdf"
+                required
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) {

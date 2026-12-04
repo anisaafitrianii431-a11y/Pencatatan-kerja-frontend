@@ -1134,6 +1134,9 @@ export const PengeluaranService = {
     const getVal = (key) => isFormData ? data.get(key) : data[key];
 
     const jenisDana = getVal('jenis_dana') || 'pribadi';
+    const metodeReimbursement = jenisDana === 'pribadi'
+      ? (getVal('metode_pembayaran_reimbursement') || 'gaji')
+      : null;
     const nominal = Number(getVal('nominal')) || 0;
     const idPekerjaan = Number(getVal('id_pekerjaan'));
     const rawIdKas = getVal('id_kas');
@@ -1165,7 +1168,12 @@ export const PengeluaranService = {
       keterangan: getVal('keterangan') || '',
       foto_kwitansi: isFormData ? 'uploads/sample_uploaded.jpg' : (getVal('foto_kwitansi') || ''),
       status_verifikasi: 'menunggu',
-      status_ganti: 'belum'
+      status_ganti: 'belum',
+      metode_pembayaran_reimbursement: metodeReimbursement,
+      status_reimbursement: jenisDana === 'pribadi' ? 'menunggu' : null,
+      total_dibayar: 0,
+      dibayar_via_gaji: 0,
+      sisa_pembayaran: jenisDana === 'pribadi' ? nominal : 0
     };
     db.pengeluaran.unshift(item);
     saveLocalData(db);
@@ -1275,12 +1283,15 @@ export const PengeluaranService = {
     return { success: true, message: 'Catatan pengeluaran berhasil dihapus' };
   },
 
-  async verifikasi(id_pengeluaran, status_verifikasi, catatan_penolakan = '', nominal_disetujui = null) {
+  async verifikasi(id_pengeluaran, status_verifikasi, catatan_penolakan = '', nominal_disetujui = null, metode_pembayaran_reimbursement = undefined) {
     const live = await checkBackendStatus();
     if (live) {
       const payload = { id_pengeluaran, status_verifikasi, catatan_penolakan };
       if (nominal_disetujui !== null && nominal_disetujui !== undefined) {
         payload.nominal_disetujui = Number(nominal_disetujui);
+      }
+      if (status_verifikasi === 'disetujui' && metode_pembayaran_reimbursement !== undefined) {
+        payload.metode_pembayaran_reimbursement = metode_pembayaran_reimbursement;
       }
       const { data: resData } = await safeFetchJson(`${API_BASE}/pengeluaran?action=verifikasi`, {
         method: 'POST',
@@ -1294,8 +1305,17 @@ export const PengeluaranService = {
     const db = getLocalData();
     const idx = db.pengeluaran.findIndex(p => p.id_pengeluaran === Number(id_pengeluaran));
     if (idx !== -1) {
-      db.pengeluaran[idx].status_verifikasi = status_verifikasi;
-      db.pengeluaran[idx].catatan_penolakan = catatan_penolakan;
+      const item = db.pengeluaran[idx];
+      item.status_verifikasi = status_verifikasi;
+      item.catatan_penolakan = catatan_penolakan;
+      if (status_verifikasi === 'disetujui' && item.jenis_dana === 'pribadi') {
+        if (metode_pembayaran_reimbursement !== undefined) {
+          item.metode_pembayaran_reimbursement = metode_pembayaran_reimbursement;
+        }
+        item.nominal_disetujui = Number(nominal_disetujui || item.nominal_disetujui || item.nominal);
+        item.sisa_pembayaran = Math.max(0, item.nominal_disetujui - Number(item.total_dibayar || 0) - Number(item.dibayar_via_gaji || 0));
+        item.status_reimbursement = item.metode_pembayaran_reimbursement === 'gaji' ? 'menunggu_gaji' : 'disetujui';
+      }
       if (db.pengeluaran[idx].id_kas) syncLocalKasLpjStatus(db, db.pengeluaran[idx].id_kas);
       saveLocalData(db);
     }

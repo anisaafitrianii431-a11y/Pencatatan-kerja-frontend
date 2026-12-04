@@ -69,6 +69,7 @@ export default function PengeluaranKaryawan({ currentUser }) {
   const [formTanggal, setFormTanggal] = useState(new Date().toISOString().slice(0, 10));
   const [formNominal, setFormNominal] = useState('');
   const [formJenisDana, setFormJenisDana] = useState('pribadi');
+  const [formMetodeReimburse, setFormMetodeReimburse] = useState('gaji');
   const [formIdKas, setFormIdKas] = useState('');
   const [kasSelectTouched, setKasSelectTouched] = useState(false);
   const [formKeterangan, setFormKeterangan] = useState('');
@@ -587,6 +588,7 @@ export default function PengeluaranKaryawan({ currentUser }) {
     setFormNominal('');
     setFormKeterangan('');
     setFormJenisDana('pribadi');
+    setFormMetodeReimburse('gaji');
     setFormIdKas('');
     setKasSelectTouched(false);
     setFormTanggal(new Date().toISOString().slice(0, 10));
@@ -679,6 +681,7 @@ export default function PengeluaranKaryawan({ currentUser }) {
     setFormTanggal(p.tanggal);
     setFormNominal(p.nominal);
     setFormJenisDana(p.jenis_dana);
+    setFormMetodeReimburse(p.metode_pembayaran_reimbursement || 'gaji');
     setFormIdKas(p.id_kas ? String(p.id_kas) : '');
     setKasSelectTouched(false);
     setFormKeterangan(p.keterangan || '');
@@ -748,6 +751,9 @@ export default function PengeluaranKaryawan({ currentUser }) {
       formData.append('tanggal', formTanggal || new Date().toISOString().slice(0, 10));
       formData.append('nominal', formNominal);
       formData.append('jenis_dana', formJenisDana || 'pribadi');
+      if (formJenisDana === 'pribadi') {
+        formData.append('metode_pembayaran_reimbursement', formMetodeReimburse);
+      }
       if (formJenisDana === 'kantor' && formIdKas) {
         formData.append('id_dana', formIdKas);
       }
@@ -797,7 +803,7 @@ export default function PengeluaranKaryawan({ currentUser }) {
           </p>
           <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-emerald-100">
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1 backdrop-blur-sm">
-              💰 Reimbursement Masuk Slip Gaji: <strong className="text-amber-300 font-extrabold">{formatRupiah(summaryStats.pribadi.filter((item) => item.status_verifikasi === 'disetujui' && item.status_ganti !== 'sudah').reduce((sum, item) => sum + Number(item.nominal || 0), 0))}</strong>
+              💰 Reimbursement Menunggu Gaji: <strong className="text-amber-300 font-extrabold">{formatRupiah(summaryStats.pribadi.filter((item) => item.status_verifikasi === 'disetujui' && item.metode_pembayaran_reimbursement === 'gaji' && !['via_gaji', 'sudah', 'lunas'].includes(item.status_reimbursement)).reduce((sum, item) => sum + Number(item.sisa_pembayaran ?? item.nominal_disetujui ?? item.nominal ?? 0), 0))}</strong>
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1 backdrop-blur-sm">
               📄 Total Diajukan: <strong>{formatRupiah(summaryStats.total)} ({pengeluaranList.length} Nota)</strong>
@@ -852,9 +858,9 @@ export default function PengeluaranKaryawan({ currentUser }) {
             </p>
           </div>
           <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-semibold">
-            <span className="text-slate-600">Reimbursement masuk slip gaji: </span>
+            <span className="text-slate-600">Reimbursement menunggu gaji: </span>
             <strong className="text-amber-800 font-extrabold">
-              {formatRupiah(summaryStats.pribadi.filter((item) => item.status_verifikasi === 'disetujui' && item.status_ganti !== 'sudah').reduce((sum, item) => sum + Number(item.nominal || 0), 0))}
+              {formatRupiah(summaryStats.pribadi.filter((item) => item.status_verifikasi === 'disetujui' && item.metode_pembayaran_reimbursement === 'gaji' && !['via_gaji', 'sudah', 'lunas'].includes(item.status_reimbursement)).reduce((sum, item) => sum + Number(item.sisa_pembayaran ?? item.nominal_disetujui ?? item.nominal ?? 0), 0))}
             </strong>
           </div>
         </div>
@@ -1277,15 +1283,25 @@ export default function PengeluaranKaryawan({ currentUser }) {
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           {p.jenis_dana === 'pribadi' ? (
-                            p.status_ganti === 'sudah' ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                ✓ Sudah Dikembalikan
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                Pengembalian Dana
-                              </span>
-                            )
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              ['via_gaji', 'sudah', 'lunas'].includes(p.status_reimbursement) || p.status_ganti === 'sudah'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}>
+                              {p.status_reimbursement === 'via_gaji'
+                                ? 'Dibayar via Gaji'
+                                : p.status_verifikasi === 'menunggu'
+                                  ? 'Menunggu Verifikasi'
+                                  : p.status_verifikasi === 'ditolak'
+                                    ? 'Klaim Ditolak'
+                                : p.status_reimbursement === 'sebagian'
+                                  ? (p.metode_pembayaran_reimbursement === 'gaji' ? 'Gaji Dibayar Sebagian' : 'Dibayar Sebagian')
+                                : (['sudah', 'lunas'].includes(p.status_reimbursement) || p.status_ganti === 'sudah')
+                                  ? 'Dibayar Langsung'
+                                  : p.metode_pembayaran_reimbursement === 'gaji'
+                                    ? 'Menunggu Pelunasan Gaji'
+                                    : 'Menunggu Pembayaran Langsung'}
+                            </span>
                           ) : (
                             <span className="text-[10px] font-medium text-blue-600 bg-blue-50/70 px-2 py-0.5 rounded-full border border-blue-100">
                               {p.id_kas ? `Kas #${p.id_kas}` : 'LPJ Uang Kantor'}
@@ -1733,7 +1749,7 @@ export default function PengeluaranKaryawan({ currentUser }) {
                 <div className="flex-1">
                   <span className="text-xs font-bold block">Uang Pribadi (Talangan)</span>
                   <span className="text-[11px] text-amber-800/80 block mt-0.5 font-normal">
-                    Bayar pakai dompet sendiri. Uang ini otomatis diganti di slip gaji Anda.
+                    Bayar pakai dompet sendiri. Pilih cara penggantian dana di bawah.
                   </span>
                 </div>
               </label>
@@ -1757,6 +1773,20 @@ export default function PengeluaranKaryawan({ currentUser }) {
               </label>
             </div>
           </fieldset>
+
+          {formJenisDana === 'pribadi' && (
+            <fieldset className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+              <legend className="px-1 text-xs font-bold text-amber-950">Cara penggantian dana *</legend>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                <input type="radio" name="metode_pembayaran_reimbursement" value="gaji" checked={formMetodeReimburse === 'gaji'} onChange={() => setFormMetodeReimburse('gaji')} />
+                <span><strong className="block">Dibayar bersama gaji</strong><span className="text-[11px] font-normal text-slate-600">Masuk rincian gaji dan lunas saat gaji dibayar penuh.</span></span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                <input type="radio" name="metode_pembayaran_reimbursement" value="langsung" checked={formMetodeReimburse === 'langsung'} onChange={() => setFormMetodeReimburse('langsung')} />
+                <span><strong className="block">Dibayar langsung</strong><span className="text-[11px] font-normal text-slate-600">Dicatat terpisah dari gaji dan perlu tanggal serta bukti pembayaran.</span></span>
+              </label>
+            </fieldset>
+          )}
 
           {/* Opsi Pilihan Penanggung Jawab saat memilih Uang Kantor (hanya menampilkan nama PJ tanpa nominal saldo) */}
           {formJenisDana === 'kantor' && (
